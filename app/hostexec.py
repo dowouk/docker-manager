@@ -62,6 +62,22 @@ def start_helper(client, image: str, script: str, env: dict[str, str] | None = N
         raise HostExecError(f"Couldn't start the helper container: {e}") from e
 
 
+def remove_exited_helpers(client) -> None:
+    """Remove helpers left behind when Docker restarted under them. Blocking, best effort.
+
+    A Docker restart kills a running helper (such as a job's log follower) and leaves it
+    as an exited container; nothing else would ever remove it.
+    """
+    try:
+        exited = client.containers.list(
+            all=True, filters={"label": [f"{HELPER_LABEL}={_HELPER_VALUE}"], "status": "exited"})
+    except Exception:  # noqa: BLE001 - tidying up must never stop start-up
+        return
+    for c in exited:
+        with contextlib.suppress(Exception):
+            c.remove(force=True)
+
+
 def _is_timeout(e: Exception) -> bool:
     return isinstance(e, requests.exceptions.ReadTimeout) or "timed out" in str(e).lower()
 

@@ -312,3 +312,25 @@ def test_forget_unused_images_removes_rows(tmp_path):
     store.forget_unused_images(set())
     assert set(store.sync_unused_images({"sha256:a", "sha256:b"}, t)) == {"sha256:a", "sha256:b"}
     assert store.sync_unused_images({"sha256:a", "sha256:b"}, t)["sha256:a"] == (t, False)
+
+
+def test_mark_interrupted_keeps_os_jobs_running(tmp_path):
+    s = make(tmp_path)
+    build = s.create_job("build", "web", "u")
+    os_job = s.create_job("os_upgrade", "server", "u")
+    s.mark_interrupted_jobs(keep_kinds=("os_upgrade",))
+    assert s.get_job(build).status == "failed"
+    kept = s.get_job(os_job)
+    assert kept.status == "running" and kept.finished_at is None
+    assert "Interrupted" not in kept.log
+
+
+def test_running_jobs_by_kind_oldest_first(tmp_path):
+    s = make(tmp_path)
+    s.create_job("build", "web", "u")
+    first = s.create_job("os_upgrade", "server", "u")
+    done = s.create_job("os_autoremove", "server", "u")
+    s.finish_job(done, "succeeded")
+    second = s.create_job("os_autoremove", "server", "u")
+    assert [j.id for j in s.running_jobs(("os_upgrade", "os_autoremove"))] == [first, second]
+    assert s.running_jobs(()) == []

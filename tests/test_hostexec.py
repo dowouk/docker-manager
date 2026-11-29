@@ -276,3 +276,42 @@ def test_start_unit_inner_script_runs_in_bash_with_whole_output_logged(monkeypat
     )
     subprocess.run(["bash", "-c", stub + unit_cmd], check=True)
     assert log.read_text() == "first\nsecond\n@@docker-manager-exit 4@@\n"
+
+
+class SweepContainers:
+    def __init__(self, items, fail=False):
+        self.items = items
+        self.fail = fail
+        self.filters = None
+
+    def list(self, all=False, filters=None):
+        if self.fail:
+            raise docker.errors.APIError("socket gone")
+        self.all, self.filters = all, filters
+        return self.items
+
+
+class SweepClient:
+    def __init__(self, containers):
+        self.containers = containers
+
+
+def test_remove_exited_helpers_removes_only_exited_host_exec_helpers():
+    a, b = FakeHelper(), FakeHelper()
+    containers = SweepContainers([a, b])
+    hostexec.remove_exited_helpers(SweepClient(containers))
+    assert containers.all is True
+    assert containers.filters == {
+        "label": ["docker-manager.helper=host-exec"], "status": "exited"}
+    assert a.removed_with is not None and b.removed_with is not None
+
+
+def test_remove_exited_helpers_never_raises():
+    class Stubborn(FakeHelper):
+        def remove(self, **kw):
+            raise docker.errors.APIError("in use")
+
+    kept = FakeHelper()
+    hostexec.remove_exited_helpers(SweepClient(SweepContainers([Stubborn(), kept])))
+    assert kept.removed_with is not None  # one failure doesn't stop the rest
+    hostexec.remove_exited_helpers(SweepClient(SweepContainers([], fail=True)))

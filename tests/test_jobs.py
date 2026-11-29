@@ -318,3 +318,52 @@ def test_subprocess_env_uses_generated_config(monkeypatch):
     assert subprocess_env()["DOCKER_CONFIG"] == "/data/docker-config"
     set_docker_config_dir(None)
     assert subprocess_env()["DOCKER_CONFIG"] == "/elsewhere"
+
+
+async def test_runner_resume_reuses_row(store):
+    runner = JobRunner(store)
+    job_id = store.create_job("os_upgrade", "server", "me")
+
+    async def work(ctx: JobContext) -> None:
+        assert ctx.job_id == job_id
+        ctx.log("x")
+
+    runner.resume(job_id, work)
+    assert runner.busy
+    await wait_idle(runner)
+    job = store.get_job(job_id)
+    assert job.status == "succeeded" and "x" in job.log
+    assert len(store.list_jobs()) == 1
+
+
+async def test_runner_resume_streams_to_subscribers(store):
+    runner = JobRunner(store)
+    job_id = store.create_job("os_upgrade", "server", "me")
+    go = asyncio.Event()
+
+    async def work(ctx: JobContext) -> None:
+        await go.wait()
+        ctx.log("later\n")
+
+    runner.resume(job_id, work)
+    gen = runner.subscribe(job_id)
+    pending = asyncio.ensure_future(anext(gen))
+    await asyncio.sleep(0)
+    go.set()
+    assert await pending == "later\n"
+    assert await anext(gen) == "__END__:succeeded"
+
+
+async def test_runner_resume_busy(store):
+    runner = JobRunner(store)
+    release = asyncio.Event()
+
+    async def work(ctx: JobContext) -> None:
+        await release.wait()
+
+    runner.submit("update", "web", "me", work)
+    other = store.create_job("os_upgrade", "server", "me")
+    with pytest.raises(BusyError):
+        runner.resume(other, work)
+    release.set()
+    await wait_idle(runner)

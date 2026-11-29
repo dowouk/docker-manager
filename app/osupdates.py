@@ -277,6 +277,10 @@ async def refresh(client, image: str, store: Store, now: datetime) -> OsStatus:
 
 
 Action = Literal["os_upgrade", "os_autoremove", "os_oldkernels"]
+OS_KINDS: tuple[Action, ...] = ("os_upgrade", "os_autoremove", "os_oldkernels")
+REATTACH_FAILED = (
+    "The dashboard restarted and couldn't follow the job on the server again – check the server"
+)
 
 _APT_OPTS = (
     "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "

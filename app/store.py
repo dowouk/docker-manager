@@ -458,8 +458,26 @@ class Store:
             ).fetchall()
         return [self._job(r) for r in rows]
 
-    def mark_interrupted_jobs(self) -> int:
-        """Close the jobs a restart cut short. Returns how many were self-updates."""
+    def running_jobs(self, kinds: tuple[str, ...]) -> list[Job]:
+        """Rows still marked running whose kind is one of `kinds`, oldest first."""
+        if not kinds:
+            return []
+        marks = ", ".join("?" * len(kinds))
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {self._COLS} FROM jobs WHERE status = 'running' "
+                f"AND kind IN ({marks}) ORDER BY id",
+                kinds,
+            ).fetchall()
+        return [self._job(r) for r in rows]
+
+    def mark_interrupted_jobs(self, keep_kinds: tuple[str, ...] = ()) -> int:
+        """Close the jobs a restart cut short. Returns how many were self-updates.
+
+        Rows whose kind is in `keep_kinds` stay running: their work carries on outside
+        the dashboard, and start-up picks them back up.
+        """
+        keep = f" AND kind NOT IN ({', '.join('?' * len(keep_kinds))})" if keep_kinds else ""
         with self._lock, self._db:
             # A dashboard self-update always ends with the process restarting.
             updated = self._db.execute(
@@ -473,7 +491,7 @@ class Store:
                 "UPDATE jobs SET status = 'failed', finished_at = ?, "
                 "log = CASE WHEN log = '' OR substr(log, -1) = char(10) "
                 "THEN log ELSE log || char(10) END || ? "
-                "WHERE status = 'running'",
-                (_now(), INTERRUPTED_LINE + "\n"),
+                "WHERE status = 'running'" + keep,
+                (_now(), INTERRUPTED_LINE + "\n", *keep_kinds),
             )
         return updated

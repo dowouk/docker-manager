@@ -145,9 +145,15 @@ class JobRunner:
         if self._task is not None:
             raise BusyError()
         job_id = self._store.create_job(kind, target, user)
+        self.resume(job_id, work)
+        return job_id
+
+    def resume(self, job_id: int, work: Callable[[JobContext], Awaitable[None]]) -> None:
+        """Run `work` for a row that already exists (left running by a restart)."""
+        if self._task is not None:
+            raise BusyError()
         self._subscribers[job_id] = []
         self._task = asyncio.get_running_loop().create_task(self._run(job_id, work))
-        return job_id
 
     def _log(self, job_id: int, text: str) -> None:
         # Synchronous (no awaits) so store write and fan-out are atomic with

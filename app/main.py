@@ -39,7 +39,7 @@ from app.notify.providers import (
     LOGIN_REFUSED, NO_ANSWER, NOT_PRIVATE, PROVIDERS, REJECTED, SMTP_PRESETS, UNREACHABLE,
     shutdown_notify_executor,
 )
-from app import images, prefetch
+from app import hostexec, images, osupdates, prefetch
 from app.imageref import parse_image_ref
 from app.inventory import ContainerInfo, container_key, detect_self_id, list_containers
 from app.links import release_notes_url
@@ -386,7 +386,8 @@ def create_app(
         store = Store(os.path.join(settings.data_dir, "dashboard.db"))
     if runner is None:
         runner = JobRunner(store)
-    self_updated = store.mark_interrupted_jobs()
+    # OS jobs carry on on the server while the dashboard restarts: start-up picks them up.
+    self_updated = store.mark_interrupted_jobs(keep_kinds=osupdates.OS_KINDS)
     if settings_service is None:
         settings_service = SettingsService(
             settings, store, load_secret_box(key_path(settings))
@@ -402,6 +403,10 @@ def create_app(
             scheduler = build_scheduler(app, app.state.settings)
             scheduler.start()
             app.state.scheduler = scheduler
+        try:
+            await resume_os_jobs()
+        except Exception as exc:  # noqa: BLE001 - never stops start-up
+            log.warning("Couldn't pick up the OS jobs left running: %s", type(exc).__name__)
         if self_updated:
             # Just replaced by a self-update: check straight away (no random delay), so the
             # dashboard no longer offers the update it just applied.
@@ -445,6 +450,59 @@ def create_app(
         task.add_done_callback(app.state.background.discard)
         task.add_done_callback(_log_task_failure)
         return task
+
+    def notify_when_finished(kind: str, target: str, user_email: str, job_id: int | None) -> None:
+        """Tell the channels how a job ended, once the runner has recorded it."""
+        async def wait_and_notify() -> None:
+            # The runner records the final status just after the work returns: wait for it.
+            if job_id is None:
+                return
+            for _ in range(200):
+                found = app.state.store.get_job(job_id)
+                if found is None or found.status != "running":
+                    break
+                await asyncio.sleep(0.05)
+            if found is not None and found.status != "running":
+                app.state.notifier.job_finished(kind, target, found.status, user_email, found.id)
+
+        spawn_background(wait_and_notify())
+
+    async def resume_os_jobs() -> None:
+        """Follow again an OS job a restart left running; it carried on on the server.
+
+        The runner runs one job, so only the oldest such row is picked up; any others
+        (and all of them, if the dashboard can't find its own image) are marked failed.
+        """
+        client = app.state.docker
+        # Docker restarting kills a running helper (a job's log follower) and leaves it behind.
+        await asyncio.to_thread(hostexec.remove_exited_helpers, client)
+        rows = store.running_jobs(osupdates.OS_KINDS)
+        if not rows:
+            return
+        try:
+            image = await asyncio.to_thread(hostexec.own_image, client)
+        except Exception:  # noqa: BLE001 - reported on the job rows
+            log.exception("Couldn't find the dashboard's own image to follow an OS job")
+            image = None
+        resumed = rows[0] if image is not None else None
+        for job in rows:
+            if job is resumed:
+                continue
+            gap = "" if not job.log or job.log.endswith("\n") else "\n"
+            store.append_log(job.id, gap + osupdates.REATTACH_FAILED + "\n")
+            store.finish_job(job.id, "failed")
+            notify_when_finished(job.kind, job.target, job.user, job.id)
+        if resumed is None:
+            return
+        follow = osupdates.reattach_job(client, image)
+
+        async def work(ctx: JobContext) -> None:
+            try:
+                await follow(ctx)
+            finally:
+                notify_when_finished(resumed.kind, resumed.target, resumed.user, resumed.id)
+
+        runner.resume(resumed.id, work)
 
     app.state.prefetcher = prefetch.Prefetcher(
         prefetch.run_pull,
@@ -559,19 +617,6 @@ def create_app(
         """Submit a job that refreshes the dashboard afterwards. Raises BusyError."""
         job_ids: list[int] = []  # filled once the runner has accepted the job
 
-        async def after_job() -> None:
-            # The runner records the final status just after `work` returns: wait for it,
-            # then tell the channels.
-            if job_ids:
-                for _ in range(200):
-                    found = app.state.store.get_job(job_ids[0])
-                    if found is None or found.status != "running":
-                        break
-                    await asyncio.sleep(0.05)
-                if found is not None and found.status != "running":
-                    app.state.notifier.job_finished(
-                        kind, target, found.status, user.email, found.id)
-
         async def check_again(ctx: JobContext) -> None:
             # Part of the job, so it only shows as finished once the dashboard is up to date.
             ctx.log("Checking for updates again…\n")
@@ -592,10 +637,7 @@ def create_app(
             else:
                 await check_again(ctx)
             finally:
-                task = asyncio.create_task(after_job())
-                app.state.background.add(task)
-                task.add_done_callback(app.state.background.discard)
-                task.add_done_callback(_log_task_failure)
+                notify_when_finished(kind, target, user.email, job_ids[0] if job_ids else None)
 
         job_id = runner.submit(kind, target, user.email, job)
         job_ids.append(job_id)
