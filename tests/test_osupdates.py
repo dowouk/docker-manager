@@ -90,3 +90,171 @@ def test_parse_os_release():
     text = 'NAME="AlmaLinux"\nPRETTY_NAME="AlmaLinux 9.5 (Teal Serval)"\n'
     assert parse_os_release(text) == "AlmaLinux 9.5 (Teal Serval)"
     assert parse_os_release("PRETTY_NAME=Alpine\n") == "Alpine"
+
+
+# --- refresh -----------------------------------------------------------------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+import pytest  # noqa: E402
+
+from app import osupdates  # noqa: E402
+from app.hostexec import HostExecError  # noqa: E402
+from app.osupdates import BUSY, NOT_SUPPORTED, OsStatus, load_status, refresh  # noqa: E402
+from app.store import Store  # noqa: E402
+
+NOW = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
+DEBIAN = 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nID=debian\n'
+ROCKY = 'PRETTY_NAME="Rocky Linux 9.5 (Blue Onyx)"\nID=rocky\n'
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(str(tmp_path / "t.db"))
+
+
+def fake_host(monkeypatch, *results):
+    """Make run_on_host return the scripted results in order (or raise them)."""
+    calls = []
+    queue = list(results)
+
+    def fake(client, image, script, timeout=300, env=None):
+        calls.append(script)
+        item = queue.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr("app.hostexec.run_on_host", fake)
+    return calls
+
+
+def apt_listing(reboot="yes"):
+    return (
+        fx("apt_sim_upgrade.txt") + "\n@@autoremove@@\n" + fx("apt_sim_autoremove.txt")
+        + f"\n@@reboot@@\n{reboot}\n"
+    )
+
+
+def dnf_listing(rc=100, reboot="no", old=None):
+    return (
+        (fx("dnf4_check_update.txt") if rc == 100 else "") + f"\n@@rc={rc}@@\n"
+        "@@autoremove@@\n" + fx("dnf4_autoremove.txt")
+        + "\n@@oldkernels@@\n" + (old if old is not None else fx("dnf_oldinstallonly.txt"))
+        + f"\n@@reboot@@\n{reboot}\n"
+    )
+
+
+async def test_refresh_apt_lists_updates_autoremove_and_reboot(monkeypatch, store):
+    calls = fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, apt_listing()))
+    status = await refresh(None, "img", store, NOW)
+    assert calls[0] == osupdates.DETECT_SCRIPT
+    assert calls[1] == osupdates.LIST_SCRIPTS["apt"]
+    assert status.manager == "apt"
+    assert status.os_name == "Debian GNU/Linux 12 (bookworm)"
+    assert len(status.updates) == 5
+    assert len(status.autoremove) == 2
+    assert status.old_kernels == []
+    assert status.reboot_needed is True
+    assert status.error is None
+    assert status.checked_at == NOW
+    assert load_status(store) == status
+
+
+async def test_refresh_dnf_rc_100_means_updates(monkeypatch, store):
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, dnf_listing(100)))
+    status = await refresh(None, "img", store, NOW)
+    assert status.manager == "dnf"
+    assert [p.name for p in status.updates][:2] == ["kernel-core", "openssl"]
+    assert len(status.autoremove) == 4
+    assert len(status.old_kernels) > 0
+    assert status.reboot_needed is False
+    assert status.error is None
+
+
+async def test_refresh_dnf_rc_0_means_none(monkeypatch, store):
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, dnf_listing(0)))
+    status = await refresh(None, "img", store, NOW)
+    assert status.updates == []
+    assert status.error is None
+
+
+async def test_refresh_dnf_oldinstallonly_nothing_is_empty_not_error(monkeypatch, store):
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY),
+              (1, dnf_listing(0, old=fx("dnf_oldinstallonly_none.txt"))))
+    status = await refresh(None, "img", store, NOW)
+    assert status.old_kernels == []
+    assert status.error is None
+
+
+async def test_refresh_dnf_reboot_unknown_is_none(monkeypatch, store):
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, dnf_listing(100, reboot="unknown")))
+    status = await refresh(None, "img", store, NOW)
+    assert status.reboot_needed is None
+
+
+async def test_refresh_dnf_bad_check_update_rc_is_error(monkeypatch, store):
+    out = "Error: Failed to download metadata\n\n@@rc=1@@\n@@autoremove@@\n@@oldkernels@@\n@@reboot@@\nno\n"
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, out))
+    status = await refresh(None, "img", store, NOW)
+    assert "Failed to download metadata" in status.error
+    assert status.raw == out
+
+
+async def test_refresh_unsupported_host(monkeypatch, store):
+    fake_host(monkeypatch, (0, "none\n" + DEBIAN))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error == NOT_SUPPORTED
+    assert status.manager is None
+    assert load_status(store) == status
+
+
+async def test_refresh_apt_lock_keeps_previous_list(monkeypatch, store):
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, apt_listing()))
+    first = await refresh(None, "img", store, NOW)
+    later = NOW + timedelta(hours=1)
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN),
+              (100, "E: Could not get lock /var/lib/apt/lists/lock\n"))
+    status = await refresh(None, "img", store, later)
+    assert status.error == BUSY
+    assert status.updates == first.updates
+    assert status.autoremove == first.autoremove
+    assert status.checked_at == later
+    assert status.raw and "Could not get lock" in status.raw
+    assert load_status(store) == status
+
+
+async def test_refresh_apt_other_failure_reports_last_five_lines(monkeypatch, store):
+    out = "\n".join(f"line {i}" for i in range(1, 9)) + "\n\n"
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (100, out))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error == "line 4 | line 5 | line 6 | line 7 | line 8"
+
+
+async def test_refresh_helper_failure_reported(monkeypatch, store):
+    fake_host(monkeypatch, HostExecError("boom"))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error == "boom"
+
+
+async def test_refresh_transport_error_reported_and_previous_kept(monkeypatch, store):
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, apt_listing()))
+    first = await refresh(None, "img", store, NOW)
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), ConnectionError("socket gone"))
+    status = await refresh(None, "img", store, NOW + timedelta(hours=1))
+    assert status.error == "socket gone"
+    assert status.updates == first.updates
+
+
+def test_load_status_none_when_nothing_stored(store):
+    assert load_status(store) is None
+
+
+def test_load_status_survives_garbage(store):
+    store.set_meta("os_status", "{not json")
+    assert load_status(store) is None
+
+
+def test_status_json_round_trip():
+    s = OsStatus(NOW, "dnf", "Rocky", [Package("a", "1", "2", "r")], [], [], None, "e", "raw")
+    assert OsStatus.from_json(s.to_json()) == s
