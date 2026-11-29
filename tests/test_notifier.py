@@ -374,6 +374,20 @@ async def test_digest_outcomes(rig, settings, tmp_path):
     assert await quiet.notifier.digest(result(cs("a"))) == "skipped – nothing to report"
 
 
+async def test_digest_includes_os_updates(rig, settings, tmp_path):
+    from app.osupdates import OsStatus, Package
+    status = OsStatus(NOW, "apt", "Ubuntu", [Package("curl", "1", "2", None)], [], [], True)
+    rig.notifier._os_status = lambda: status
+    rig.channel(events=("digest",))
+    assert await rig.notifier.digest(result(cs("a"))) == "sent"
+    assert "1 OS update waiting – reboot needed" in rig.provider.sent[0][1].plain
+    (tmp_path / "q").mkdir()
+    quiet = Rig(settings.model_copy(update={"digest_when_none": False}), tmp_path / "q")
+    quiet.notifier._os_status = lambda: status
+    quiet.channel(events=("digest",))
+    assert await quiet.notifier.digest(result(cs("a"))) == "sent"
+
+
 async def test_digest_reports_failure(settings, tmp_path):
     rig = Rig(settings, tmp_path, failing())
     rig.channel(events=("digest",))

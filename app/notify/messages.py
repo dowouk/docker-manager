@@ -60,8 +60,8 @@ def _render(template: str, subject: str, settings: Settings, link: str | None = 
 
 
 def digest_message(result: CheckResult, settings: Settings, skipped: int = 0,
-                   notes_for=None) -> Rendered | None:
-    rendered = render_digest(result, settings, skipped, notes_for)
+                   notes_for=None, os_status=None) -> Rendered | None:
+    rendered = render_digest(result, settings, skipped, notes_for, os_status)
     if rendered is None:
         return None
     subject, html, plain = rendered
