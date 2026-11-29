@@ -96,3 +96,14 @@ README: new "Server updates" section; Security section notes that the helper run
 ## Owed on real servers
 
 One apt (Debian/Ubuntu) and one dnf (Alma/Rocky/Fedora) host: listing, previews, each button, a `docker-ce` upgrade mid-job with re-attach, and the reboot flag.
+
+## Addendum – live server stats (owner, 2026-11-29)
+
+Owner asked for "server stats – cpu / mem / disk – no need for historic, just live view – including outstanding updates". Calls below are mine.
+
+- A stats strip at the top of the Server page: CPU use (% over the last few seconds, plus load average and core count), memory (used / total, %; swap if any), each real disk (mount point, used / size, %), uptime, and the outstanding updates – OS updates waiting (and "reboot needed"), and container updates available from the latest check (linking to Containers).
+- Live: the page polls `GET /server/stats` (JSON, Viewer) every 5 s while the tab is visible; nothing is stored, no history, no charts.
+- CPU, memory, load and uptime come from `/proc` read inside the dashboard container – a container sees the host's `/proc/stat`, `/proc/meminfo`, `/proc/loadavg` and `/proc/uptime`, so no helper is needed. CPU % is the difference between this sample and the previous one kept in memory.
+- Disks come from `df` on the host through the host helper (Task 1), at most once a minute while someone has the page open (cached; the first request starts it and shows "Reading disks…"). Pseudo and container filesystems (tmpfs, devtmpfs, overlay, squashfs, efivarfs) are left out.
+- Bars turn amber at 80 % and red at 90 %. Works on any Linux host, including ones where OS updates aren't supported.
+- Non-goals: history, graphs, per-process or per-container figures, alerts.

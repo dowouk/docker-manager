@@ -286,3 +286,39 @@ The fixture files are representative captured outputs written by the implementer
 - [ ] **Step 3:** Use the `dowo:changelog` skill to add under `[Unreleased]` → Added: "A Server page that shows waiting apt or dnf updates and whether a reboot is needed, and lets an Admin install them, autoremove and remove old kernels." and "The weekly digest mentions waiting OS updates."
 - [ ] **Step 4:** Run `.venv/bin/pytest -q` – all pass (report the count).
 - [ ] **Step 5:** Commit: "Document server OS updates".
+
+---
+
+### Task 9: Live server stats on the Server page
+
+Spec: the "Addendum – live server stats" section of the design.
+
+**Files:**
+- Create: `app/serverstats.py`
+- Modify: `app/main.py`, `app/templates/server.html`, `app/static/app.js`, `app/static/app.css`, `README.md`, `CHANGELOG.md`
+- Test: `tests/test_serverstats.py`, `tests/test_os_routes.py`
+
+**Interfaces:**
+- Consumes: `hostexec.run_on_host`, `own_image` (Task 1); `load_status` (Task 3); the latest visible check result (`_latest(app)` in `app/main.py`) for the container update count – reuse the count the digest uses (`app.digest._update_count`; make it public as `update_count` and update its callers).
+- Produces (in `app/serverstats.py`):
+  - `@dataclass(frozen=True) class CpuSample: busy: int; total: int` and `read_cpu(proc: str = "/proc") -> CpuSample` (first `cpu ` line of `stat`; idle = idle + iowait; total = sum of the first 8 fields).
+  - `cpu_percent(prev: CpuSample, now: CpuSample) -> float | None` – `None` when `total` didn't move; rounded to 1 dp.
+  - `read_memory(proc="/proc") -> dict` – `{"total", "used", "percent", "swap_total", "swap_used"}` in bytes; used = MemTotal − MemAvailable.
+  - `read_load(proc="/proc") -> tuple[float, float, float]`, `read_uptime(proc="/proc") -> float` (seconds), `cpu_count() -> int` (`os.cpu_count()`).
+  - `DF_SCRIPT = "df -P -B1 -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs"`; `parse_df(output) -> list[dict]` – `{"mount", "size", "used", "percent"}` per row, skipping the header, duplicate mounts and rows with size 0; mount points containing spaces kept whole (mount is everything after the 5th field).
+  - `class DiskCache` with `get(now) -> tuple[list[dict] | None, datetime | None]` and `async refresh(client, image)`; at most one refresh in flight; stale after 60 s.
+- Route `GET /server/stats` (Viewer) → JSON `{"cpu": {"percent", "load": [..3], "cores"}, "memory": {...}, "disks": [...] | null, "uptime": seconds, "os": {"updates": n | null, "reboot_needed": bool | null}, "containers": {"updates": n | null}}`, header `Cache-Control: no-store`. Keeps the previous `CpuSample` on `app.state`; with none yet, samples twice 0.5 s apart. If disks are stale it starts `DiskCache.refresh` in the background (via `spawn_background`) and returns the cached value (or `null`). Errors reading `/proc` give `null` for that part, never a 500.
+- Page: a stats strip at the top of `server.html`, rendered first from the same data server-side (so it works without JS), then updated by `app.js` every 5 s while `document.visibilityState === "visible"`. Bars use `<meter>` or a styled div with `low=80`/`high=90`; amber ≥ 80 %, red ≥ 90 %. Sizes via the existing `human_size` filter (and a JS equivalent). Uptime as "3 days, 4 h". "Reading disks…" while `disks` is null. Outstanding updates: "N OS updates waiting" (+ "reboot needed") linking to the list below, and "N container updates" linking to `/`. The stats strip shows even when OS updates are unsupported.
+
+- [ ] **Step 1: Write failing tests** (`tests/test_serverstats.py` with a temporary fake `/proc` directory):
+  - `test_read_cpu_and_percent` – two `stat` snapshots → expected percentage; identical snapshots → `None`.
+  - `test_read_memory` – `MemTotal: 8000000 kB`, `MemAvailable: 2000000 kB` → `used == 6_000_000 * 1024`, `percent == 75.0`.
+  - `test_read_load_and_uptime`.
+  - `test_parse_df` – header skipped; `/`, `/boot`, `/mnt/My Disk` (with a space); size-0 row and a repeated mount dropped.
+  - `test_disk_cache_single_flight_and_staleness` – two concurrent refreshes call `run_on_host` once; `get` reports stale after 60 s.
+  - In `tests/test_os_routes.py`: `test_stats_json_for_viewer` (keys present, `Cache-Control: no-store`), `test_stats_survive_missing_proc` (monkeypatched readers raise → those parts `null`, status 200), `test_stats_counts_updates` (stored OsStatus with 3 updates → `os.updates == 3`), `test_server_page_shows_stats_when_unsupported`.
+- [ ] **Step 2:** Run – FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run `tests/test_serverstats.py tests/test_os_routes.py tests/test_digest.py` then the full suite – PASS.
+- [ ] **Step 5:** README: a paragraph in the "Server updates" section on the live stats (what they show, 5 s refresh, disks once a minute, no history). Use `dowo:changelog` to add under `[Unreleased]` → Added: "Live CPU, memory and disk use on the Server page, with the updates waiting."
+- [ ] **Step 6:** Commit: "Show live CPU, memory and disk use on the Server page".
