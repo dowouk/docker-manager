@@ -56,8 +56,11 @@ def test_dnf5_check_update():
 def test_dnf_transaction_autoremove_dnf4_and_dnf5():
     a = parse_dnf_transaction(fx("dnf4_autoremove.txt"))
     b = parse_dnf_transaction(fx("dnf5_autoremove.txt"))
-    assert [p.name for p in a] == ["kernel-core", "libnsl2", "tcl"]
-    assert [p.name for p in b] == [p.name for p in a]
+    assert [p.name for p in a] == [
+        "kernel-core", "libnsl2", "tcl", "python3-sphinxcontrib-applehelp-documentation",
+    ]
+    assert [p.name for p in b] == [p.name for p in a[:3]]
+    assert a[3] == Package("python3-sphinxcontrib-applehelp-documentation", "1.0.2-9.el9", None, "@appstream")
     assert a[0] == Package("kernel-core", "5.14.0-427.13.1.el9_4", None, "@baseos")
     assert b[2] == Package("tcl", "1:8.6.10-7.el9", None, "@System")
 

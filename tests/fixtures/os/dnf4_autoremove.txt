@@ -8,10 +8,12 @@ Removing:
 Removing unused dependencies:
  libnsl2             x86_64      2.0.0-1.el9             @appstream        86 k
  tcl                 x86_64      1:8.6.10-7.el9          @appstream       4.2 M
+ python3-sphinxcontrib-applehelp-documentation
+                     noarch      1.0.2-9.el9             @appstream       310 k
 
 Transaction Summary
 ================================================================================
-Remove  3 Packages
+Remove  4 Packages
 
 Freed space: 68 M
 Operation aborted.

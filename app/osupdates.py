@@ -73,17 +73,22 @@ def parse_dnf_transaction(output: str) -> list[Package]:
     """The "Removing:" tables of `dnf ... --assumeno` output (dnf4 or dnf5)."""
     packages: list[Package] = []
     removing = False
+    pending: str | None = None  # a long name dnf4 wrapped onto its own line
     for line in output.splitlines():
         if line.startswith("Transaction Summary"):
             break
         if line and not line[0].isspace():
             removing = line.startswith("Removing")
+            pending = None
             continue
         if not removing:
             continue
         parts = line.split()
-        if len(parts) >= 4 and re.fullmatch(_ARCH, parts[1]):
+        if pending and len(parts) >= 3 and re.fullmatch(_ARCH, parts[0]):
+            packages.append(Package(pending, parts[1], None, parts[2]))
+        elif len(parts) >= 4 and re.fullmatch(_ARCH, parts[1]):
             packages.append(Package(parts[0], parts[2], None, parts[3]))
+        pending = parts[0] if len(parts) == 1 else None
     return packages
 
 
