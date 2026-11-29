@@ -13,6 +13,7 @@ from app.images import human_size, plural
 from app.imageref import parse_image_ref
 from app.inventory import ContainerInfo
 from app.layout import LayoutProblem
+from app.osupdates import OsStatus
 
 _TEMPLATES = os.path.join(os.path.dirname(__file__), "templates")
 _BUILD = (Status.NEWER_BUILD, Status.PULLED_NOT_RECREATED)
@@ -115,7 +116,7 @@ def _sections(result: CheckResult, notes_for: NotesFor | None = None) -> list[di
 STATUS_TEXT = {Status.ERROR: "Error", Status.NOT_CHECKABLE: "Not checkable"}
 
 
-def _update_count(result: CheckResult) -> int:
+def update_count(result: CheckResult) -> int:
     """Updates the dashboard can apply (major versions are update-by-hand, so not counted)."""
     count = sum(1 for cs in result.containers
                 if cs.notify and (cs.status in _BUILD or cs.minor_update))
@@ -125,18 +126,34 @@ def _update_count(result: CheckResult) -> int:
     return count
 
 
+def os_summary(status: OsStatus | None) -> str | None:
+    """"3 OS updates waiting – reboot needed", or None when there is nothing to say. The stored
+    lists are used even when the last listing failed: they are still the best information."""
+    if status is None:
+        return None
+    count = len(status.updates)
+    reboot = bool(status.reboot_needed)
+    if count == 0:
+        return "Reboot needed" if reboot else None
+    line = f"{plural(count, 'OS update')} waiting"
+    return line + " – reboot needed" if reboot else line
+
+
 def render_digest(result: CheckResult, settings: Settings, skipped: int = 0,
-                  notes_for: NotesFor | None = None) -> tuple[str, str, str] | None:
+                  notes_for: NotesFor | None = None,
+                  os_status: OsStatus | None = None) -> tuple[str, str, str] | None:
     """Return (subject, html, plain), or None when there is nothing to report and it's disabled.
 
     `result` should already be the visible one (skips applied); `skipped` is how many updates
-    that hid. `notes_for` gives a container's release-notes link.
+    that hid. `notes_for` gives a container's release-notes link. `os_status` adds a line about
+    waiting OS updates; on its own it is enough to send the digest.
     """
-    count = _update_count(result)
+    count = update_count(result)
     sections = _sections(result, notes_for)
     layout = notifiable_layout(result)
     problems = bool(layout) or any(sec["heading"] == _COULDNT_CHECK for sec in sections)
-    if count == 0 and not problems and not settings.digest_when_none:
+    os_line = os_summary(os_status)
+    if count == 0 and not problems and not os_line and not settings.digest_when_none:
         return None
     if count == 0 and layout:
         headline = layout_summary(layout)
@@ -159,6 +176,8 @@ def render_digest(result: CheckResult, settings: Settings, skipped: int = 0,
         "unused_images": f"{plural(unused.count, 'unused image')}, {human_size(unused.size)}"
         if unused and unused.count > 0 else None,
         "images_link": settings.public_url.rstrip("/") + "/images" if settings.public_url else None,
+        "os_line": os_line,
+        "os_link": settings.public_url.rstrip("/") + "/server" if settings.public_url else None,
         "layout_count": len(layout),
         "layout_summary": layout_summary(layout),
         "layout_lines": layout_lines(layout),

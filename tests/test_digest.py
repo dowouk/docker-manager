@@ -229,3 +229,47 @@ def test_unused_line_singular_and_absent(settings):
 def test_unused_line_alone_does_not_send_digest(settings):
     settings.digest_when_none = False
     assert render_digest(_with_unused(result([cs("web")]), 9, 6_400_000_000), settings) is None
+
+
+def os_status(updates=0, reboot=None, error=None):
+    from app.osupdates import OsStatus, Package
+    pkgs = [Package(f"pkg{i}", "1", "2", None) for i in range(updates)]
+    return OsStatus(CHECKED_AT, "apt", "Ubuntu", pkgs, [], [], reboot, error=error)
+
+
+def test_digest_os_line(settings):
+    _, html, plain = render_digest(result([cs("web")]), settings,
+                                   os_status=os_status(3, reboot=True))
+    for text in (html, plain):
+        assert "3 OS updates waiting – reboot needed" in text
+        assert "https://dash.example.com/server" in text
+
+
+def test_digest_os_line_singular_no_reboot(settings):
+    _, html, plain = render_digest(result([cs("web")]), settings, os_status=os_status(1, False))
+    assert "1 OS update waiting" in html and "1 OS update waiting" in plain
+    assert "reboot needed" not in plain
+
+
+def test_digest_os_reboot_only(settings):
+    _, _, plain = render_digest(result([cs("web")]), settings, os_status=os_status(0, True))
+    assert "Reboot needed" in plain and "OS update" not in plain
+
+
+def test_digest_no_os_status(settings):
+    for status in (None, os_status(0, False), os_status(0, None, error="busy")):
+        _, html, plain = render_digest(result([cs("web")]), settings, os_status=status)
+        assert "OS update" not in plain and "Reboot needed" not in plain
+        assert "/server" not in html
+
+
+def test_digest_os_line_kept_with_error(settings):
+    _, _, plain = render_digest(result([cs("web")]), settings,
+                                os_status=os_status(2, None, error="busy"))
+    assert "2 OS updates waiting" in plain
+
+
+def test_digest_sent_for_os_updates_alone(settings):
+    quiet = settings.model_copy(update={"digest_when_none": False})
+    assert render_digest(result([cs("web")]), quiet) is None
+    assert render_digest(result([cs("web")]), quiet, os_status=os_status(2)) is not None

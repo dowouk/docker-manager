@@ -15,6 +15,10 @@ Last checked {{ checked_at }}
 
 {{ unused_images }}{% if images_link %} – {{ images_link }}{% endif +%}
 {% endif %}
+{% if os_line %}
+
+{{ os_line }}{% if os_link %} – {{ os_link }}{% endif +%}
+{% endif %}
 {% if layout_count %}
 
 Layout: {{ layout_summary }}

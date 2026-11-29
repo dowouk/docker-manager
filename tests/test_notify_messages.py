@@ -156,3 +156,12 @@ def test_layout_message_escapes_html(settings):
     m = layout_message(["web: <b>x</b> & y"], settings)
     assert "&lt;b&gt;x&lt;/b&gt; &amp; y" in m.html and "<b>x</b>" not in m.html
     assert "<b>x</b> & y" in m.plain
+
+
+def test_os_job_messages_name_themselves(settings):
+    assert job_message("Autoremove", "srv", "succeeded", "Ann", 7, settings).subject.endswith(
+        "autoremove finished – srv")
+    assert job_message("Remove old kernels", "srv", "failed", "Ann", 7, settings).subject.endswith(
+        "remove old kernels failed – srv")
+    assert job_message("OS update", "srv", "failed", "Ann", 7, settings).subject.endswith(
+        "update failed – srv")

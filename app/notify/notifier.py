@@ -25,6 +25,7 @@ from app.notify.messages import Rendered, UpdateItem
 from app.notify.providers import (
     LOGIN_REFUSED, NOT_PRIVATE, NO_ANSWER, PROVIDERS, REJECTED, UNREACHABLE, Message, NotifyError,
 )
+from app.osupdates import OsStatus
 from app.skips import SkipStore, visible_result
 from app.store import Store
 
@@ -101,7 +102,8 @@ class Notifier:
                  background: set | None = None, kind_labels: dict[str, str] | None = None,
                  skips_getter: Callable[[], SkipStore | None] | None = None,
                  rules_snapshot: Callable[[], Callable[[ContainerInfo], object]] | None = None,
-                 updates_delay: timedelta = UPDATES_FOUND_DELAY):
+                 updates_delay: timedelta = UPDATES_FOUND_DELAY,
+                 os_status: Callable[[], OsStatus | None] | None = None):
         self._store = store
         self._channels = channels
         self._settings = settings_getter
@@ -113,6 +115,7 @@ class Notifier:
         self._skips = skips_getter
         self._rules_snapshot = rules_snapshot
         self._updates_delay = updates_delay
+        self._os_status = os_status
 
     def _visible(self, result: CheckResult) -> tuple[CheckResult, int]:
         """The result with skipped and snoozed updates cleared, and how many that hid."""
@@ -222,7 +225,9 @@ class Notifier:
             settings = self._settings()
             if not settings.layout_check:
                 shown = dataclasses.replace(shown, layout=None)  # switched off: nothing to report
-            rendered = messages.digest_message(shown, settings, skipped, self._notes_for())
+            rendered = messages.digest_message(
+                shown, settings, skipped, self._notes_for(),
+                self._os_status() if self._os_status else None)
         except Exception as exc:  # noqa: BLE001
             log.warning("Digest could not be rendered (%s)", type(exc).__name__)
             return DIGEST_FAILED
