@@ -355,7 +355,140 @@
     box.hidden = false;
   }
 
+  // Server page: refresh the live stats every 5 s while the tab is visible. The page
+  // arrives with them filled in, so the first refresh waits 5 s. One request at a time;
+  // stops for good when signed out.
+  function humanSize(n) {
+    if (n < 1000) return n + " B";
+    var units = ["KB", "MB", "GB", "TB"];
+    var value = n;
+    for (var i = 0; i < units.length; i++) {
+      value /= 1000;
+      if (value < 1000 || units[i] === "TB") {
+        return (i >= 2 ? value.toFixed(1) : String(Math.round(value))) + " " + units[i];
+      }
+    }
+  }
+  function uptimeText(seconds) {
+    seconds = Math.floor(seconds);
+    var days = Math.floor(seconds / 86400);
+    var hours = Math.floor((seconds % 86400) / 3600);
+    var minutes = Math.floor((seconds % 3600) / 60);
+    if (days) return days + " day" + (days === 1 ? "" : "s") + ", " + hours + " h";
+    if (hours) return hours + " h, " + minutes + " min";
+    return minutes + " min";
+  }
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+  function usageLevel(p) { return p >= 90 ? "red" : (p >= 80 ? "amber" : "ok"); }
+  function setBar(bar, p) {
+    if (!bar) return;
+    bar.setAttribute("data-level", usageLevel(p));
+    var fill = bar.querySelector(".usage-fill");
+    if (fill) fill.style.width = Math.max(0, Math.min(100, p)) + "%";
+  }
+  function newBar(p) {
+    var bar = document.createElement("div");
+    bar.className = "usage-bar";
+    var fill = document.createElement("span");
+    fill.className = "usage-fill";
+    bar.appendChild(fill);
+    setBar(bar, p);
+    return bar;
+  }
+
+  function initServerStats() {
+    var root = document.querySelector("[data-server-stats]");
+    if (!root || !window.fetch) return;
+    var PERIOD_MS = 5000;
+    var timer = null;
+    var inFlight = false;
+    var stopped = false;
+    function el(name) { return root.querySelector('[data-stat="' + name + '"]'); }
+    function text(name, value) { var e = el(name); if (e) e.textContent = value; }
+    function percent(p) { return Math.round(p) + "%"; }
+
+    function show(data) {
+      var cpu = data.cpu;
+      if (cpu) {
+        if (cpu.percent !== null && cpu.percent !== undefined) {
+          text("cpu-percent", percent(cpu.percent));  // otherwise keep the last figure
+          setBar(root.querySelector('[data-stat-bar="cpu"]'), cpu.percent);
+        }
+        var load = cpu.load ? "Load " + cpu.load.map(function (l) { return l.toFixed(2); })
+          .join(" · ") + " – " : "";
+        text("cpu-detail", load + plural(cpu.cores, "core"));
+      }
+      var mem = data.memory;
+      if (mem) {
+        text("mem-percent", percent(mem.percent));
+        setBar(root.querySelector('[data-stat-bar="mem"]'), mem.percent);
+        text("mem-detail", humanSize(mem.used) + " of " + humanSize(mem.total) +
+          (mem.swap_total ? " · swap " + humanSize(mem.swap_used) + " of " + humanSize(mem.swap_total) : ""));
+      }
+      var list = el("disks");
+      if (list && data.disks) {
+        while (list.firstChild) list.removeChild(list.firstChild);
+        data.disks.forEach(function (d) {
+          var li = document.createElement("li");
+          var head = document.createElement("div");
+          head.className = "disk-head";
+          var mount = document.createElement("span");
+          mount.className = "mono disk-mount";
+          mount.textContent = d.mount;
+          var size = document.createElement("span");
+          size.className = "meta";
+          size.textContent = humanSize(d.used) + " of " + humanSize(d.size) + " · " + percent(d.percent);
+          head.appendChild(mount);
+          head.appendChild(size);
+          li.appendChild(head);
+          li.appendChild(newBar(d.percent));
+          list.appendChild(li);
+        });
+      } else if (list && data.disks_error && !list.querySelector(".disk-head")) {
+        if (list.firstElementChild) list.firstElementChild.textContent = data.disks_error;
+      }
+      if (data.uptime !== null && data.uptime !== undefined) text("uptime", uptimeText(data.uptime));
+      if (data.os && data.os.updates !== null && data.os.updates !== undefined) {
+        text("os-updates", plural(data.os.updates, "OS update") + " waiting");
+        var reboot = el("reboot");
+        if (reboot) reboot.hidden = !data.os.reboot_needed;
+      }
+      var c = data.containers ? data.containers.updates : null;
+      if (c !== null && c !== undefined) text("container-updates", plural(c, "container update"));
+    }
+
+    function schedule() {
+      clearTimeout(timer);
+      timer = null;
+      if (!stopped && document.visibilityState === "visible") timer = setTimeout(poll, PERIOD_MS);
+    }
+    function poll() {
+      timer = null;
+      if (stopped || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      fetch("/server/stats", { cache: "no-store", credentials: "same-origin",
+                               headers: { "Accept": "application/json" } })
+        .then(function (r) {
+          // Signed out (or sent to the sign-in page): stop rather than keep asking.
+          if (r.status === 401 || r.status === 403 || r.redirected) { stopped = true; return null; }
+          return r.ok ? r.json() : null;
+        })
+        .then(function (data) { if (data) show(data); }, function () { /* try again later */ })
+        .then(function () { inFlight = false; schedule(); });
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        if (!timer && !inFlight) poll();
+      } else {
+        clearTimeout(timer);
+        timer = null;
+      }
+    });
+    schedule();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    initServerStats();
     initSettingsNav();
     initSchedules();
     initPresets();

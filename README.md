@@ -218,6 +218,8 @@ Admins can press **Install updates**, **Autoremove** and, on dnf servers, **Remo
 
 On apt the dashboard keeps your existing config files when a package ships a new one, and doesn't ask questions. A job that runs longer than an hour is stopped.
 
+At the top of the page are live figures for the server: CPU use (over the last few seconds, with the load average and number of cores), memory (and swap, if any), how full each disk is, how long the server has been up, and the updates waiting – OS updates (and whether a reboot is needed) and container updates from the latest check. The figures refresh every 5 seconds while the page is open in a visible tab; disks are read on the server at most once a minute, so they show "Reading disks…" for a moment the first time. Bars turn amber at 80 % and red at 90 %. Nothing is stored – there is no history – and the figures show on any Linux server, even one where OS updates aren't supported.
+
 Each job runs on the server as a systemd unit called `docker-manager-os-<job id>`, so it carries on even if the dashboard stops. Its log is kept in `/var/log/docker-manager/` on the server (the last 20 are kept). Upgrading Docker itself restarts the dashboard; when it comes back it picks the job up again and shows the real result. If the server stops the job without reporting a result (a reboot, say), the job fails with that message.
 
 There is no **Reboot** button. When a reboot is needed the page tells you, and you restart the server yourself when it suits you. The weekly digest mentions waiting OS updates.

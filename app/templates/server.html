@@ -22,6 +22,52 @@
 </section>
 {% if flash %}{% set text, level = flash %}{% if level == "ok" %}<p class="notice notice-ok" role="status">{{ text }}</p>{% else %}<p class="notice notice-error" role="alert">{{ text }}</p>{% endif %}{% endif %}
 
+{# Live stats: rendered here so they show without JS; app.js refreshes them every 5 s. #}
+{% macro usage_level(p) %}{{ "red" if p >= 90 else ("amber" if p >= 80 else "ok") }}{% endmacro %}
+{% macro usage_bar(p, name) %}<div class="usage-bar" data-level="{{ usage_level(p) }}"{% if name %} data-stat-bar="{{ name }}"{% endif %}><span class="usage-fill" style="width: {{ [[p, 0] | max, 100] | min }}%"></span></div>{% endmacro %}
+{% set cpu, mem, disks = stats.cpu, stats.memory, stats.disks %}
+<section class="server-stats" data-server-stats aria-label="Live server stats">
+  <div class="stat">
+    <span class="stat-label">CPU</span>
+    <div class="stat-figure"><span class="stat-number" data-stat="cpu-percent">{{ "%.0f%%" % cpu.percent if cpu and cpu.percent is not none else "–" }}</span></div>
+    {{ usage_bar(cpu.percent if cpu and cpu.percent is not none else 0, "cpu") }}
+    <p class="meta" data-stat="cpu-detail">{% if cpu %}{% if cpu.load %}Load {% for l in cpu.load %}{{ "%.2f" % l }}{{ " · " if not loop.last }}{% endfor %} – {% endif %}{{ cpu.cores }} core{{ "" if cpu.cores == 1 else "s" }}{% else %}Not available{% endif %}</p>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Memory</span>
+    <div class="stat-figure"><span class="stat-number" data-stat="mem-percent">{{ "%.0f%%" % mem.percent if mem else "–" }}</span></div>
+    {{ usage_bar(mem.percent if mem else 0, "mem") }}
+    <p class="meta" data-stat="mem-detail">{% if mem %}{{ mem.used | human_size }} of {{ mem.total | human_size }}{% if mem.swap_total %} · swap {{ mem.swap_used | human_size }} of {{ mem.swap_total | human_size }}{% endif %}{% else %}Not available{% endif %}</p>
+  </div>
+  <div class="stat stat-disks">
+    <span class="stat-label">Disks</span>
+    <ul class="disk-list" data-stat="disks">
+      {% if disks %}
+      {% for d in disks %}
+      <li>
+        <div class="disk-head"><span class="mono disk-mount">{{ d.mount }}</span><span class="meta">{{ d.used | human_size }} of {{ d.size | human_size }} · {{ "%.0f%%" % d.percent }}</span></div>
+        {{ usage_bar(d.percent, "") }}
+      </li>
+      {% endfor %}
+      {% else %}
+      <li class="meta">{{ stats.disks_error or "Reading disks…" }}</li>
+      {% endif %}
+    </ul>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Up for</span>
+    <div class="stat-figure"><span class="stat-number stat-number-text" data-stat="uptime">{{ uptime_text(stats.uptime) if stats.uptime is not none else "–" }}</span></div>
+    <ul class="waiting-list">
+      {% set os_n = stats.os.updates %}
+      {% if os_n is not none %}
+      <li><a href="#updates-heading" data-stat="os-updates">{{ os_n }} OS update{{ "" if os_n == 1 else "s" }} waiting</a><span data-stat="reboot"{% if not stats.os.reboot_needed %} hidden{% endif %}> – reboot needed</span></li>
+      {% endif %}
+      {% set c_n = stats.containers.updates %}
+      <li><a href="/" data-stat="container-updates">{% if c_n is none %}Containers not checked yet{% else %}{{ c_n }} container update{{ "" if c_n == 1 else "s" }}{% endif %}</a></li>
+    </ul>
+  </div>
+</section>
+
 {% if not status %}
 <p class="notice">Not checked yet – press Check now.</p>
 {% else %}

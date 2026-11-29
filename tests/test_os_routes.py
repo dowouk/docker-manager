@@ -14,7 +14,7 @@ from app.osupdates import NOT_SUPPORTED, OsStatus, Package
 from app.roles import Role
 from app.store import Store
 from auth_helpers import CSRF, assert_all_routes_guarded, logged_in_client
-from test_routes import FakeRunner, StubDocker, make_app
+from test_routes import FakeRunner, StubDocker, compose_file, make_app, seeded  # noqa: F401 – fixtures
 
 REATTACH_FAILED = (
     "The dashboard restarted and couldn't follow the job on the server again – check the server"
@@ -475,3 +475,150 @@ def test_job_page_names_os_removals(settings, tmp_path):
         assert "Autoremove succeeded" in c.get(f"/jobs/{ids['os_autoremove']}").text
         assert "Remove old kernels succeeded" in c.get(f"/jobs/{ids['os_oldkernels']}").text
         assert "Update succeeded" in c.get(f"/jobs/{ids['os_upgrade']}").text
+
+
+# ---- Live server stats ----------------------------------------------------------
+
+MEMORY = {"total": 8_000_000_000, "used": 6_000_000_000, "percent": 75.0,
+          "swap_total": 0, "swap_used": 0}
+DISKS = [{"mount": "/", "size": 100_000_000_000, "used": 85_000_000_000, "percent": 85.0}]
+
+
+@pytest.fixture
+def stats(monkeypatch):
+    """Fixed /proc readings and disks, so the tests don't depend on the machine."""
+    from app import serverstats
+
+    async def no_sleep(seconds):
+        return None
+
+    samples = iter([serverstats.CpuSample(0, 0)] + [serverstats.CpuSample(30, 100)] * 50)
+    monkeypatch.setattr(serverstats, "_sleep", no_sleep)
+    monkeypatch.setattr(serverstats, "read_cpu", lambda proc="/proc": next(samples))
+    monkeypatch.setattr(serverstats, "read_memory", lambda proc="/proc": dict(MEMORY))
+    monkeypatch.setattr(serverstats, "read_load", lambda proc="/proc": (0.5, 0.25, 0.125))
+    monkeypatch.setattr(serverstats, "read_uptime", lambda proc="/proc": 3 * 86400 + 4 * 3600)
+    monkeypatch.setattr(serverstats, "cpu_count", lambda: 4)
+    monkeypatch.setattr(hostexec, "own_image", lambda client: "sha256:own")
+    monkeypatch.setattr(hostexec, "run_on_host", lambda *a, **k: (0, ""))
+
+    def with_disks(app):
+        app.state.disk_cache.disks = list(DISKS)
+        app.state.disk_cache.fetched = datetime.now(timezone.utc)
+    return with_disks
+
+
+def test_stats_json_for_viewer(settings, tmp_path, stats):
+    app = server_app(settings, tmp_path, os_status(reboot_needed=True))
+    stats(app)
+    with logged_in_client(app, Role.VIEWER) as c:
+        r = c.get("/server/stats")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+    data = r.json()
+    assert set(data) >= {"cpu", "memory", "disks", "uptime", "os", "containers"}
+    assert data["cpu"] == {"percent": 30.0, "load": [0.5, 0.25, 0.125], "cores": 4}
+    assert data["memory"] == MEMORY
+    assert data["disks"] == DISKS
+    assert data["uptime"] == 3 * 86400 + 4 * 3600
+    assert data["os"] == {"updates": 2, "reboot_needed": True}
+    assert data["containers"] == {"updates": None}  # no check yet – and none is started
+
+
+def test_stats_need_signing_in(settings, tmp_path, stats):
+    app = server_app(settings, tmp_path)
+    with TestClient(app, base_url="https://testserver") as c:
+        r = c.get("/server/stats", follow_redirects=False)
+    assert r.status_code == 401
+
+
+def test_stats_survive_missing_proc(settings, tmp_path, stats, monkeypatch):
+    from app import serverstats
+
+    def missing(*a, **k):
+        raise FileNotFoundError("/proc")
+
+    for name in ("read_cpu", "read_memory", "read_load", "read_uptime"):
+        monkeypatch.setattr(serverstats, name, missing)
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.VIEWER) as c:
+        page = c.get("/server")  # first, so the disk read it starts hasn't finished
+        r = c.get("/server/stats")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["cpu"] is None and data["memory"] is None and data["uptime"] is None
+    assert data["disks"] is None
+    assert data["os"] == {"updates": None, "reboot_needed": None}
+    assert page.status_code == 200 and "Reading disks…" in page.text
+
+
+def test_stats_counts_updates(settings, tmp_path, stats, seeded):  # noqa: F811
+    three = [Package(f"pkg{i}", "1", "2", "main") for i in range(3)]
+    app = server_app(settings, tmp_path, os_status("apt", updates=three))
+    result = seeded
+    app.state.store.save_check(result.to_dict(), result.checked_at)
+    with logged_in_client(app, Role.VIEWER) as c:
+        data = c.get("/server/stats").json()
+    assert data["os"] == {"updates": 3, "reboot_needed": False}
+    from app.digest import update_count
+    from app import skips as skips_mod
+    assert data["containers"]["updates"] == update_count(
+        skips_mod.visible_result(result, app.state.skips)[0])
+    assert data["containers"]["updates"] > 0
+
+
+def test_stats_start_one_disk_read_when_stale(settings, tmp_path, stats, monkeypatch):
+    calls = []
+
+    def fake_run(client, image, script, timeout=300, env=None):
+        calls.append(script)
+        return 0, "Filesystem 1-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 500 500 50% /\n"
+
+    monkeypatch.setattr(hostexec, "run_on_host", fake_run)
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.VIEWER) as c:
+        first = c.get("/server/stats").json()
+        for _ in range(50):
+            if app.state.disk_cache.disks is not None:
+                break
+            time.sleep(0.02)
+        second = c.get("/server/stats").json()
+    assert first["disks"] is None
+    assert second["disks"] == [{"mount": "/", "size": 1000, "used": 500, "percent": 50.0}]
+    assert len(calls) == 1
+
+
+def test_server_page_shows_stats(settings, tmp_path, stats):
+    app = server_app(settings, tmp_path, os_status(reboot_needed=True))
+    stats(app)
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert 'data-server-stats' in html
+    assert "75%" in html and "6.0 GB" in html and "8.0 GB" in html
+    assert "85.0 GB" in html and "100.0 GB" in html
+    assert 'data-level="amber"' in html
+    assert "3 days, 4 h" in html
+    assert '2 OS updates waiting' in html and 'href="#updates-heading"' in html
+    assert "reboot needed" in html
+    assert "—" not in html
+
+
+def test_server_page_shows_stats_when_unsupported(settings, tmp_path, stats):
+    status = os_status(manager=None, updates=[], autoremove=[], old_kernels=[],
+                       reboot_needed=None, error=NOT_SUPPORTED)
+    app = server_app(settings, tmp_path, status)
+    stats(app)
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "Not supported on this server" in html
+    assert "data-server-stats" in html and "75%" in html and "3 days, 4 h" in html
+    assert "OS updates waiting" not in html and 'href="#updates-heading"' not in html
+
+
+def test_server_page_links_container_updates(settings, tmp_path, stats, seeded):  # noqa: F811
+    app = server_app(settings, tmp_path)
+    result = seeded
+    app.state.store.save_check(result.to_dict(), result.checked_at)
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "container update" in html and 'href="/"' in html

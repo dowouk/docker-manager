@@ -19,6 +19,7 @@ ROUTE_ROLES: list[tuple[str, str, Role]] = [
     ("POST", "/images/1/delete", Role.OPERATOR),
     ("POST", "/images/tidy", Role.OPERATOR),
     ("GET", "/server", Role.VIEWER),
+    ("GET", "/server/stats", Role.VIEWER),
     ("POST", "/server/check", Role.OPERATOR),
     ("POST", "/server/1", Role.ADMIN),
     ("GET", "/history?view=changes", Role.ADMIN),

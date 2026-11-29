@@ -10,6 +10,15 @@ def no_photo_lookups(monkeypatch):
     monkeypatch.setattr(photos, "LOOKUPS_ENABLED", False)
 
 
+@pytest.fixture(autouse=True)
+def no_cpu_sample_wait(monkeypatch):
+    # The Server page samples /proc/stat twice on its first visit; on Linux that would add
+    # half a second to every test that opens it.
+    from app import serverstats
+
+    monkeypatch.setattr(serverstats, "SAMPLE_GAP", 0)
+
+
 @pytest.fixture
 def settings(tmp_path, monkeypatch) -> Settings:
     for key, value in {

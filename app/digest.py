@@ -116,7 +116,7 @@ def _sections(result: CheckResult, notes_for: NotesFor | None = None) -> list[di
 STATUS_TEXT = {Status.ERROR: "Error", Status.NOT_CHECKABLE: "Not checkable"}
 
 
-def _update_count(result: CheckResult) -> int:
+def update_count(result: CheckResult) -> int:
     """Updates the dashboard can apply (major versions are update-by-hand, so not counted)."""
     count = sum(1 for cs in result.containers
                 if cs.notify and (cs.status in _BUILD or cs.minor_update))
@@ -148,7 +148,7 @@ def render_digest(result: CheckResult, settings: Settings, skipped: int = 0,
     that hid. `notes_for` gives a container's release-notes link. `os_status` adds a line about
     waiting OS updates; on its own it is enough to send the digest.
     """
-    count = _update_count(result)
+    count = update_count(result)
     sections = _sections(result, notes_for)
     layout = notifiable_layout(result)
     problems = bool(layout) or any(sec["heading"] == _COULDNT_CHECK for sec in sections)

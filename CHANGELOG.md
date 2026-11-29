@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - A Server page that shows waiting apt or dnf updates and whether a reboot is needed, and lets an Admin install them, autoremove and remove old kernels.
 - The weekly digest mentions waiting OS updates.
+- Live CPU, memory and disk use on the Server page, with the updates waiting.
 
 ## [0.5.13] - 2026-11-23
 

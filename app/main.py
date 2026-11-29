@@ -39,7 +39,8 @@ from app.notify.providers import (
     LOGIN_REFUSED, NO_ANSWER, NOT_PRIVATE, PROVIDERS, REJECTED, SMTP_PRESETS, UNREACHABLE,
     shutdown_notify_executor,
 )
-from app import hostexec, images, osupdates, prefetch
+from app import hostexec, images, osupdates, prefetch, serverstats
+from app.digest import update_count
 from app.imageref import parse_image_ref
 from app.inventory import ContainerInfo, container_key, detect_self_id, list_containers
 from app.links import release_notes_url
@@ -473,6 +474,8 @@ def create_app(
     app.state.boot_id = secrets.token_hex(8)
     app.state.check_lock = asyncio.Lock()
     app.state.os_lock = asyncio.Lock()
+    app.state.cpu_sampler = serverstats.CpuSampler()
+    app.state.disk_cache = serverstats.DiskCache()
     app.state.background = set()
 
     def spawn_background(coro) -> asyncio.Task:
@@ -1626,6 +1629,56 @@ def create_app(
         return bool(status is not None and status.manager
                     and status.error != osupdates.NOT_SUPPORTED)
 
+    async def server_stats(status: osupdates.OsStatus | None) -> dict:
+        """What the stats strip shows. A part that can't be read is None; never raises."""
+        def proc_parts() -> dict:
+            parts: dict = {}
+            for key, reader in (("memory", serverstats.read_memory),
+                                ("load", serverstats.read_load),
+                                ("uptime", serverstats.read_uptime)):
+                try:
+                    parts[key] = reader()
+                except Exception:  # noqa: BLE001 – no /proc (or an odd one): leave it out
+                    parts[key] = None
+            return parts
+
+        try:
+            percent = await app.state.cpu_sampler.percent()
+            cpu_ok = True
+        except Exception:  # noqa: BLE001
+            percent, cpu_ok = None, False
+        parts = await asyncio.to_thread(proc_parts)
+        cpu = None
+        if cpu_ok or parts["load"] is not None:
+            cpu = {"percent": percent,
+                   "load": list(parts["load"]) if parts["load"] is not None else None,
+                   "cores": serverstats.cpu_count()}
+
+        cache = app.state.disk_cache
+        now = datetime.now(timezone.utc)
+        if cache.stale(now) and not cache.refreshing:
+            spawn_background(cache.refresh(app.state.docker))
+        disks = cache.get(now)[0]
+
+        supported = status is not None and status.manager is not None
+        containers = None
+        try:
+            latest = _latest(app)
+            if latest is not None:
+                containers = update_count(skips_mod.visible_result(latest, app.state.skips)[0])
+        except Exception:  # noqa: BLE001 – the rest of the strip still shows
+            log.warning("Couldn't count the container updates", exc_info=True)
+        return {
+            "cpu": cpu,
+            "memory": parts["memory"],
+            "disks": disks,
+            "disks_error": cache.error if disks is None else None,
+            "uptime": parts["uptime"],
+            "os": {"updates": len(status.updates) if supported else None,
+                   "reboot_needed": status.reboot_needed if status is not None else None},
+            "containers": {"updates": containers},
+        }
+
     @app.get("/server", response_class=HTMLResponse)
     async def server_page(request: Request, msg: str = "",
                           user: User = Depends(require_role(Role.VIEWER))):
@@ -1633,10 +1686,17 @@ def create_app(
         return render(
             request, "server.html", user,
             status=status,
+            stats=await server_stats(status),
+            uptime_text=serverstats.uptime_text,
             can_check=user.role >= Role.OPERATOR,
             can_change=user.role >= Role.ADMIN and os_changeable(status),
             flash=FLASH.get(msg),
         )
+
+    @app.get("/server/stats")
+    async def server_stats_json(user: User = Depends(require_role(Role.VIEWER))):
+        data = await server_stats(osupdates.load_status(app.state.store))
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     # Before /server/{action}, so the fixed path is never taken for an action.
     @app.post("/server/check", dependencies=[Depends(verify_csrf)])
