@@ -2,11 +2,12 @@
 
 The parsers are deliberately tolerant: a line they don't recognise is ignored,
 never an error, so odd output can't break the page. `refresh` runs the listing on
-the server and remembers the result.
+the server and remembers the result; `os_job` makes a change there.
 """
 import asyncio
 import json
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Literal
@@ -14,7 +15,9 @@ from typing import Literal
 import requests
 
 from app import hostexec
+from app.jobs import JobContext
 from app.store import Store, _from_iso, _to_iso
+from app.updaters import UpdateFailed
 
 Manager = Literal["apt", "dnf"]
 
@@ -207,24 +210,19 @@ def _sections(output: str) -> tuple[dict[str, str], dict[str, str]]:
     return {k: "\n".join(v) for k, v in texts.items()}, values
 
 
-def _last_lines(output: str, n: int = 5) -> str:
-    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
-    return " | ".join(lines[-n:])
-
-
 def _parse_listing(manager: Manager, rc: int, output: str):
     """-> (updates, autoremove, old_kernels, reboot_needed, error or None)."""
     sections, values = _sections(output)
     if manager == "apt":
         if rc != 0:
             busy = "Could not get lock" in output or "is held by process" in output
-            return [], [], [], None, BUSY if busy else _last_lines(output)
+            return [], [], [], None, BUSY if busy else hostexec.last_lines(output)
         updates, _ = parse_apt_simulate(sections[""])
         _, autoremove = parse_apt_simulate(sections.get("autoremove", ""))
         return updates, autoremove, [], sections.get("reboot", "").strip() == "yes", None
     check_rc = int(values["rc"]) if "rc" in values else rc
     if check_rc not in (0, 100):
-        return [], [], [], None, _last_lines(sections[""] or output)
+        return [], [], [], None, hostexec.last_lines(sections[""] or output)
     updates = parse_dnf_check_update(sections[""]) if check_rc == 100 else []
     autoremove = parse_dnf_transaction(sections.get("autoremove", ""))
     old_kernels = parse_dnf_transaction(sections.get("oldkernels", ""))
@@ -276,3 +274,67 @@ async def refresh(client, image: str, store: Store, now: datetime) -> OsStatus:
         status = _failed(previous, now, manager, os_name, str(e), None)
     store.set_meta(META_KEY, status.to_json())
     return status
+
+
+Action = Literal["os_upgrade", "os_autoremove", "os_oldkernels"]
+
+_APT_OPTS = (
+    "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
+    "-o DPkg::Lock::Timeout=300"
+)
+ACTION_SCRIPTS: dict[tuple[Manager, Action], str] = {
+    ("apt", "os_upgrade"): f"apt-get {_APT_OPTS} update && apt-get -y {_APT_OPTS} upgrade --with-new-pkgs",
+    ("apt", "os_autoremove"): f"apt-get -y {_APT_OPTS} autoremove",
+    ("dnf", "os_upgrade"): "dnf -y upgrade",
+    ("dnf", "os_autoremove"): "dnf -y autoremove",
+    ("dnf", "os_oldkernels"): "dnf -y remove --oldinstallonly",
+}
+APT_ENV = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
+JOB_TIMEOUT = 3600
+_NO_OLD_KERNELS = "No old installonly packages"
+
+
+async def _follow(ctx: JobContext, client, image: str, nothing_to_do: str | None) -> None:
+    """Follow the job's unit to the end; fail unless it exited 0.
+
+    `nothing_to_do` is output that makes a non-zero exit a success (dnf exits 1 when
+    there are no old kernels to remove).
+    """
+    seen: list[str] = []
+
+    def log(text: str) -> None:
+        seen.append(text)
+        ctx.log(text)
+
+    rc = await hostexec.follow_unit(JobContext(ctx.job_id, log), client, image, ctx.job_id,
+                                    timeout=JOB_TIMEOUT)
+    if rc == 0:
+        return
+    if nothing_to_do and nothing_to_do in "".join(seen):
+        ctx.log("Nothing to remove\n")
+        return
+    raise UpdateFailed(f"The package manager stopped with exit code {rc} – see the log above")
+
+
+def os_job(client, image: str, manager: Manager, action: Action) -> Callable[[JobContext], Awaitable[None]]:
+    script = ACTION_SCRIPTS[(manager, action)]
+    env = APT_ENV if manager == "apt" else {}
+    nothing_to_do = _NO_OLD_KERNELS if action == "os_oldkernels" else None
+
+    async def run(ctx: JobContext) -> None:
+        ctx.log(f"Running on the server: {script}\n")
+        await asyncio.to_thread(hostexec.start_unit, client, image, ctx.job_id, script, env)
+        await _follow(ctx, client, image, nothing_to_do)
+
+    return run
+
+
+def reattach_job(client, image: str) -> Callable[[JobContext], Awaitable[None]]:
+    """Follow an OS job that was already running when the dashboard restarted."""
+    async def run(ctx: JobContext) -> None:
+        ctx.log("The dashboard restarted – following the job on the server again from the start\n")
+        # Which action it was isn't known here; that message only comes from
+        # `dnf remove --oldinstallonly`, so it is safe to accept for any job.
+        await _follow(ctx, client, image, _NO_OLD_KERNELS)
+
+    return run

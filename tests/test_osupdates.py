@@ -288,3 +288,101 @@ def test_dnf_reboot_probe(tmp_path, dnf_rc, standalone_rc, expected):
         env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
     )
     assert out.stdout.strip() == expected
+
+
+# --- running a change -------------------------------------------------------------
+
+from app.osupdates import ACTION_SCRIPTS, APT_ENV, os_job, reattach_job  # noqa: E402
+from app.updaters import UpdateFailed  # noqa: E402
+
+
+class LogCtx:
+    def __init__(self, job_id=42):
+        self.job_id = job_id
+        self.text = ""
+
+    def log(self, text):
+        self.text += text
+
+
+def fake_unit(monkeypatch, rc, output=""):
+    calls = {}
+
+    def start(client, image, job_id, script, env):
+        calls["start"] = (job_id, script, env)
+
+    async def follow(ctx, client, image, job_id, timeout=3600):
+        calls["follow"] = (job_id, timeout)
+        ctx.log(output)
+        return rc
+
+    monkeypatch.setattr("app.hostexec.start_unit", start)
+    monkeypatch.setattr("app.hostexec.follow_unit", follow)
+    return calls
+
+
+def test_action_scripts_apt_options():
+    apt = [s for (m, _), s in ACTION_SCRIPTS.items() if m == "apt"]
+    assert len(apt) == 2
+    for script in apt:
+        assert "--force-confold" in script and "--force-confdef" in script
+        assert "DPkg::Lock::Timeout=300" in script
+    assert ("apt", "os_oldkernels") not in ACTION_SCRIPTS
+    assert ACTION_SCRIPTS[("dnf", "os_upgrade")] == "dnf -y upgrade"
+    assert ACTION_SCRIPTS[("dnf", "os_autoremove")] == "dnf -y autoremove"
+    assert ACTION_SCRIPTS[("dnf", "os_oldkernels")] == "dnf -y remove --oldinstallonly"
+    assert ACTION_SCRIPTS[("apt", "os_upgrade")].endswith("upgrade --with-new-pkgs")
+    assert APT_ENV == {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
+
+
+async def test_os_job_runs_unit_and_follows_it(monkeypatch):
+    calls = fake_unit(monkeypatch, 0, "Upgraded\n")
+    ctx = LogCtx()
+    await os_job("client", "img", "apt", "os_upgrade")(ctx)
+    script = ACTION_SCRIPTS[("apt", "os_upgrade")]
+    assert calls["start"] == (42, script, APT_ENV)
+    assert calls["follow"] == (42, 3600)
+    assert ctx.text == f"Running on the server: {script}\nUpgraded\n"
+
+
+async def test_os_job_dnf_has_no_apt_env(monkeypatch):
+    calls = fake_unit(monkeypatch, 0)
+    await os_job("client", "img", "dnf", "os_autoremove")(LogCtx())
+    assert calls["start"] == (42, "dnf -y autoremove", {})
+
+
+async def test_os_job_failure_message(monkeypatch):
+    fake_unit(monkeypatch, 1, "E: broken\n")
+    with pytest.raises(UpdateFailed) as e:
+        await os_job("client", "img", "dnf", "os_upgrade")(LogCtx())
+    assert str(e.value) == "The package manager stopped with exit code 1 – see the log above"
+
+
+async def test_os_job_oldkernels_nothing_to_remove_is_success(monkeypatch):
+    fake_unit(monkeypatch, 1, "No old installonly packages found for removal.\n")
+    ctx = LogCtx()
+    await os_job("client", "img", "dnf", "os_oldkernels")(ctx)
+    assert ctx.text.endswith("Nothing to remove\n")
+
+
+async def test_os_job_other_action_with_that_text_still_fails(monkeypatch):
+    fake_unit(monkeypatch, 1, "No old installonly packages found for removal.\n")
+    with pytest.raises(UpdateFailed):
+        await os_job("client", "img", "dnf", "os_autoremove")(LogCtx())
+
+
+async def test_reattach_job_follows_again(monkeypatch):
+    calls = fake_unit(monkeypatch, 0, "Done\n")
+    ctx = LogCtx(job_id=9)
+    await reattach_job("client", "img")(ctx)
+    assert calls["follow"] == (9, 3600)
+    assert "start" not in calls
+    assert ctx.text == (
+        "The dashboard restarted – following the job on the server again from the start\nDone\n"
+    )
+
+
+async def test_reattach_job_failure(monkeypatch):
+    fake_unit(monkeypatch, 2)
+    with pytest.raises(UpdateFailed, match="exit code 2"):
+        await reattach_job("client", "img")(LogCtx())

@@ -371,20 +371,29 @@ def _watch_helper(helper, loop: asyncio.AbstractEventLoop, log, done: asyncio.Fu
         post(settle, done.set_exception, exc)
 
 
-async def follow_self_update(ctx: JobContext, helper, timeout: float = 600, grace: float = 30) -> None:
-    """Follow the helper until it exits (or this dashboard is replaced and killed).
+def watch_helper(helper, log: Callable[[str], None], name: str) -> "asyncio.Future[int]":
+    """Stream `helper`'s output into `log` (whole lines, on the event loop) from a daemon
+    thread; the returned future gets its exit code. Must be called from the event loop.
 
-    The log is followed in a daemon thread, not asyncio.to_thread: when the helper
-    recreates this container the thread never ends, and the default executor is
-    joined at shutdown.
+    A daemon thread, not asyncio.to_thread: a stream that never ends (the dashboard is
+    being replaced, or the caller gave up) must not hold up shutdown.
     """
     loop = asyncio.get_running_loop()
     done: asyncio.Future[int] = loop.create_future()
     done.add_done_callback(lambda f: f.cancelled() or f.exception())  # retrieved even after a timeout
     threading.Thread(
-        target=_watch_helper, args=(helper, loop, ctx.log, done), daemon=True,
-        name="self-update-helper-log",
+        target=_watch_helper, args=(helper, loop, log, done), daemon=True, name=name,
     ).start()
+    return done
+
+
+async def follow_self_update(ctx: JobContext, helper, timeout: float = 600, grace: float = 30) -> None:
+    """Follow the helper until it exits (or this dashboard is replaced and killed).
+
+    When the helper recreates this container the log thread never ends – hence
+    `watch_helper`'s daemon thread.
+    """
+    done = watch_helper(helper, ctx.log, "self-update-helper-log")
     try:
         code = await asyncio.wait_for(asyncio.shield(done), timeout)
     except asyncio.TimeoutError:

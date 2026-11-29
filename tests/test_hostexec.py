@@ -104,3 +104,175 @@ def test_own_image_failure_is_a_host_exec_error(monkeypatch):
     monkeypatch.delenv("HOSTNAME", raising=False)
     with pytest.raises(HostExecError, match="couldn't find its own container"):
         own_image(FakeClient())
+
+
+# --- running a change as a systemd unit -------------------------------------------
+
+import threading  # noqa: E402
+
+from app.hostexec import (  # noqa: E402
+    NO_RESULT,
+    NO_SYSTEMD,
+    follow_unit,
+    log_path,
+    start_unit,
+    unit_name,
+)
+from app.updaters import UpdateFailed  # noqa: E402
+
+
+class LogCtx:
+    def __init__(self, job_id=42):
+        self.job_id = job_id
+        self.text = ""
+
+    def log(self, text):
+        self.text += text
+
+
+class StreamHelper:
+    """A follower whose log stream yields scripted chunks (optionally then blocks)."""
+
+    def __init__(self, chunks, block=None):
+        self.chunks = list(chunks)
+        self.block = block
+        self.removed = False
+
+    def logs(self, stream=False, follow=False):
+        assert stream and follow
+        yield from self.chunks
+        if self.block is not None:
+            self.block.wait(5)
+
+    def wait(self):
+        return {"StatusCode": 0}
+
+    def remove(self, force=False):
+        self.removed = True
+
+
+def fake_follower(monkeypatch, helper):
+    seen = {}
+
+    def start(client, image, script, env=None):
+        seen["script"] = script
+        return helper
+
+    monkeypatch.setattr("app.hostexec.start_helper", start)
+    return seen
+
+
+def test_unit_and_log_names():
+    assert unit_name(42) == "docker-manager-os-42"
+    assert log_path(42) == "/var/log/docker-manager/os-42.log"
+
+
+async def test_follow_unit_streams_log_and_returns_marker_rc(monkeypatch):
+    helper = StreamHelper(["Reading…\n".encode(), b"Done\n@@docker-manager-exit 0@@\n"])
+    seen = fake_follower(monkeypatch, helper)
+    ctx = LogCtx()
+    assert await follow_unit(ctx, object(), "img", 42, timeout=5) == 0
+    assert ctx.text == "Reading…\nDone\n"
+    assert "@@docker-manager-exit" not in ctx.text
+    assert helper.removed
+    assert "tail -n +1 -F /var/log/docker-manager/os-42.log" in seen["script"]
+    assert "systemctl is-active --quiet docker-manager-os-42" in seen["script"]
+
+
+async def test_follow_unit_marker_split_across_chunks(monkeypatch):
+    fake_follower(monkeypatch, StreamHelper([b"Done\n@@docker-mana", b"ger-exit 10", b"0@@\n"]))
+    ctx = LogCtx()
+    assert await follow_unit(ctx, object(), "img", 42, timeout=5) == 100
+    assert ctx.text == "Done\n"
+
+
+async def test_follow_unit_marker_after_output_without_newline(monkeypatch):
+    fake_follower(monkeypatch, StreamHelper([b"last words@@docker-manager-exit 3@@\n"]))
+    ctx = LogCtx()
+    assert await follow_unit(ctx, object(), "img", 42, timeout=5) == 3
+    assert ctx.text == "last words"
+
+
+async def test_follow_unit_no_marker_fails(monkeypatch):
+    helper = StreamHelper([b"Unpacking linux-image...\n"])
+    fake_follower(monkeypatch, helper)
+    ctx = LogCtx()
+    with pytest.raises(UpdateFailed) as e:
+        await follow_unit(ctx, object(), "img", 42, timeout=5)
+    assert str(e.value) == NO_RESULT
+    assert "Unpacking" in ctx.text
+    assert helper.removed
+
+
+async def test_follow_unit_timeout_removes_follower(monkeypatch):
+    release = threading.Event()
+    helper = StreamHelper([b"still going\n"], block=release)
+    fake_follower(monkeypatch, helper)
+    ctx = LogCtx()
+    try:
+        with pytest.raises(UpdateFailed) as e:
+            await follow_unit(ctx, object(), "img", 42, timeout=0.1)
+    finally:
+        release.set()
+    assert str(e.value) == (
+        "Still running on the server after 0.00166667 minutes – see unit docker-manager-os-42 there"
+    )
+    assert helper.removed
+
+
+def fake_run(monkeypatch, rc, output=""):
+    seen = {}
+
+    def run(client, image, script, timeout=300, env=None):
+        seen["script"], seen["env"] = script, env
+        return rc, output
+
+    monkeypatch.setattr("app.hostexec.run_on_host", run)
+    return seen
+
+
+def test_start_unit_without_systemd_run(monkeypatch):
+    fake_run(monkeypatch, 127)
+    with pytest.raises(UpdateFailed) as e:
+        start_unit(object(), "img", 42, "dnf -y upgrade", {})
+    assert str(e.value) == NO_SYSTEMD
+
+
+def test_start_unit_other_failure_reports_last_lines(monkeypatch):
+    fake_run(monkeypatch, 1, "Failed to start transient service unit: Unit exists\n")
+    with pytest.raises(UpdateFailed, match="^Couldn't start the job on the server: Failed to start"):
+        start_unit(object(), "img", 42, "dnf -y upgrade", {})
+
+
+def test_start_unit_script_names_unit_and_log(monkeypatch):
+    seen = fake_run(monkeypatch, 0)
+    start_unit(object(), "img", 42, "apt-get update && apt-get -y upgrade",
+               {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"})
+    script = seen["script"]
+    assert script.startswith("command -v systemd-run >/dev/null || exit 127; ")
+    assert "--unit=docker-manager-os-42" in script
+    assert "/var/log/docker-manager/os-42.log" in script
+    assert "--setenv=DEBIAN_FRONTEND=noninteractive" in script
+    assert "--setenv=NEEDRESTART_MODE=a" in script
+    assert "--collect --property=Type=exec" in script
+    # Old logs are pruned before the unit starts, so the new log can't be one of them.
+    assert script.index("xargs -r rm -f") < script.index("systemd-run --unit")
+    assert seen["env"] is None  # the env goes into the unit, not the helper
+
+
+def test_start_unit_inner_script_runs_in_bash_with_whole_output_logged(monkeypatch, tmp_path):
+    """The unit's command line, run for real (systemd-run swapped for a stub that execs it)."""
+    import subprocess
+
+    seen = fake_run(monkeypatch, 0)
+    start_unit(object(), "img", 7, "echo first && echo second; exit 4 # comment", {"A": "b c"})
+    script = seen["script"]
+    unit_cmd = script[script.index("systemd-run --unit"):]
+    log = tmp_path / "os-7.log"
+    unit_cmd = unit_cmd.replace("/var/log/docker-manager/os-7.log", str(log))
+    stub = (
+        'systemd-run() { while [ "${1#--}" != "$1" ]; do '
+        'case $1 in --setenv=*) export "${1#--setenv=}";; esac; shift; done; "$@"; }; '
+    )
+    subprocess.run(["bash", "-c", stub + unit_cmd], check=True)
+    assert log.read_text() == "first\nsecond\n@@docker-manager-exit 4@@\n"
