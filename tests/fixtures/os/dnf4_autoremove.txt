@@ -1,0 +1,17 @@
+Last metadata expiration check: 0:05:02 ago on Sat 29 Nov 2026 09:02:11 GMT.
+Dependencies resolved.
+================================================================================
+ Package             Arch        Version                 Repository        Size
+================================================================================
+Removing:
+ kernel-core         x86_64      5.14.0-427.13.1.el9_4   @baseos           64 M
+Removing unused dependencies:
+ libnsl2             x86_64      2.0.0-1.el9             @appstream        86 k
+ tcl                 x86_64      1:8.6.10-7.el9          @appstream       4.2 M
+
+Transaction Summary
+================================================================================
+Remove  3 Packages
+
+Freed space: 68 M
+Operation aborted.
