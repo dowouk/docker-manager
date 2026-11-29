@@ -115,6 +115,9 @@ LOG_DIR = "/var/log/docker-manager"
 EXIT_MARKER = "@@docker-manager-exit "
 _EXIT_RE = re.compile(re.escape(EXIT_MARKER) + r"(-?\d+)@@")
 _KEEP_LOGS = 20
+# Waits between attempts to follow the job again after losing it (seconds, doubling).
+RETRY_FIRST = 2
+RETRY_MAX = 30
 NO_SYSTEMD = "This server has no systemd-run, so the dashboard can't run updates on it safely"
 NO_RESULT = (
     "The server stopped the job without reporting a result – check the server, it may have rebooted"
@@ -183,31 +186,101 @@ class _ExitMarkerLog:
             self._log(text)
 
 
-async def follow_unit(ctx, client, image: str, job_id: int, timeout: float = 3600) -> int:
-    """Stream the unit's log (from the start) into the job; return the unit's exit code.
+_PROBE_TIMEOUT = 60
+LOST_LOG = "Lost the server's log – following it again"
+REREAD_LOG = "Lost the server's log – reading the whole of it again"
 
-    The follower ends a couple of seconds after the unit stops being active, whether
-    or not the unit wrote its exit marker. The follower is always removed.
+
+def _probe_script(job_id: int) -> str:
+    """Is the unit still active? If not, the whole log, to look for its exit marker."""
+    unit, log = unit_name(job_id), shlex.quote(log_path(job_id))
+    return (f"if systemctl is-active --quiet {unit}; then echo @@active@@; "
+            f"else echo @@inactive@@; cat {log} 2>/dev/null; fi")
+
+
+async def _probe(client, image: str, job_id: int) -> str | None:
+    """-> "active", the log text when the unit has stopped, or None when unsure.
+
+    Only a clean answer counts: a probe that couldn't start, timed out or was killed
+    (Docker restarting) is no proof the unit stopped.
+    """
+    try:
+        rc, output = await asyncio.to_thread(
+            run_on_host, client, image, _probe_script(job_id), _PROBE_TIMEOUT)
+    except Exception:  # noqa: BLE001 - Docker unreachable: try again later
+        return None
+    if rc != 0:
+        return None
+    first, _, rest = output.partition("\n")
+    if first.strip() == "@@active@@":
+        return "active"
+    if first.strip() == "@@inactive@@":
+        return rest
+    return None
+
+
+async def _follow_once(ctx, client, image: str, job_id: int, wait: float) -> tuple[bool, int | None]:
+    """One follower, from the start of the log -> (it started, the exit code if it saw one).
+
+    Raises asyncio.TimeoutError after `wait` seconds. The follower is always removed.
     """
     unit, log = unit_name(job_id), shlex.quote(log_path(job_id))
     script = (
         f"tail -n +1 -F {log} 2>/dev/null & T=$!; "
         f"while systemctl is-active --quiet {unit}; do sleep 2; done; sleep 2; kill $T"
     )
-    follower = await asyncio.to_thread(start_helper, client, image, script)
+    try:
+        follower = await asyncio.to_thread(start_helper, client, image, script)
+    except Exception:  # noqa: BLE001 - Docker unreachable (it may be restarting)
+        return False, None
     sink = _ExitMarkerLog(ctx.log)
     try:
         done = watch_helper(follower, sink, f"os-job-{job_id}-log")
-        try:
-            await asyncio.wait_for(asyncio.shield(done), timeout)
-        except asyncio.TimeoutError:
-            raise UpdateFailed(
-                f"Still running on the server after {timeout / 60:g} minutes – see unit {unit} there"
-            ) from None
+        with contextlib.suppress(Exception):  # the stream broke: judged below
+            await asyncio.wait_for(asyncio.shield(done), wait)
     finally:
         sink.closed = True
         with contextlib.suppress(Exception):
             await asyncio.to_thread(follower.remove, force=True)
-    if sink.rc is None:
-        raise UpdateFailed(NO_RESULT)
-    return sink.rc
+    return True, sink.rc
+
+
+async def follow_unit(ctx, client, image: str, job_id: int, timeout: float = 3600) -> int:
+    """Stream the unit's log (from the start) into the job; return the unit's exit code.
+
+    A follower ends a couple of seconds after the unit stops being active. It also ends
+    early when Docker restarts under it (an upgrade of docker-ce or containerd): then,
+    while the unit is still active or the server can't be asked, follow it again from
+    the start (after a growing wait). Fail without a result only once the unit has
+    stopped and its log has no exit marker. Cancelling (the dashboard stopping) removes
+    the follower and leaves the job to be picked up on the next start.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    delay = RETRY_FIRST
+    try:
+        while True:
+            started, rc = await _follow_once(ctx, client, image, job_id,
+                                             max(deadline - loop.time(), 0))
+            if rc is not None:
+                return rc
+            state = await _probe(client, image, job_id)
+            if state is not None and state != "active":
+                sink = _ExitMarkerLog(lambda _text: None)
+                sink(state)
+                if sink.rc is None:
+                    raise UpdateFailed(NO_RESULT)
+                # The end of the log was missed: put it in the job (its text can matter).
+                ctx.log(f"{REREAD_LOG}\n")
+                _ExitMarkerLog(ctx.log)(state)
+                return sink.rc
+            if loop.time() + delay >= deadline:
+                raise asyncio.TimeoutError
+            if started:
+                ctx.log(f"{LOST_LOG}\n")
+            await asyncio.sleep(delay)
+            delay = min(max(delay * 2, RETRY_FIRST), RETRY_MAX)
+    except asyncio.TimeoutError:
+        raise UpdateFailed(
+            f"Still running on the server after {timeout / 60:g} minutes – see unit {unit_name(job_id)} there"
+        ) from None

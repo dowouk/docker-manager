@@ -108,6 +108,7 @@ def test_own_image_failure_is_a_host_exec_error(monkeypatch):
 
 # --- running a change as a systemd unit -------------------------------------------
 
+import asyncio  # noqa: E402
 import threading  # noqa: E402
 
 from app.hostexec import (  # noqa: E402
@@ -193,15 +194,156 @@ async def test_follow_unit_marker_after_output_without_newline(monkeypatch):
     assert ctx.text == "last words"
 
 
-async def test_follow_unit_no_marker_fails(monkeypatch):
+class BrokenStream(StreamHelper):
+    """A follower whose log stream breaks: Docker restarted and killed it."""
+
+    def logs(self, stream=False, follow=False):
+        yield from self.chunks
+        raise requests.exceptions.ConnectionError("Connection aborted")
+
+
+def fake_followers(monkeypatch, *items):
+    """Each follower start takes the next item: a helper to return, or an exception to raise."""
+    items = list(items)
+    started = []
+
+    def start(client, image, script, env=None):
+        item = items.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        started.append(item)
+        return item
+
+    monkeypatch.setattr("app.hostexec.start_helper", start)
+    monkeypatch.setattr("app.hostexec.RETRY_FIRST", 0)
+    monkeypatch.setattr("app.hostexec.RETRY_MAX", 0)
+    return started
+
+
+def fake_probes(monkeypatch, *results):
+    """Each probe of the unit (run_on_host) takes the next result, or raises it."""
+    results = list(results)
+    scripts = []
+
+    def run(client, image, script, timeout=300, env=None):
+        scripts.append(script)
+        item = results.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    monkeypatch.setattr("app.hostexec.run_on_host", run)
+    return scripts
+
+
+ACTIVE = (0, "@@active@@\n")
+INACTIVE = (0, "@@inactive@@\n")
+
+
+async def test_follow_unit_no_marker_and_unit_gone_fails(monkeypatch):
     helper = StreamHelper([b"Unpacking linux-image...\n"])
-    fake_follower(monkeypatch, helper)
+    fake_followers(monkeypatch, helper)
+    scripts = fake_probes(monkeypatch, (0, "@@inactive@@\nUnpacking linux-image...\n"))
     ctx = LogCtx()
     with pytest.raises(UpdateFailed) as e:
         await follow_unit(ctx, object(), "img", 42, timeout=5)
     assert str(e.value) == NO_RESULT
     assert "Unpacking" in ctx.text
     assert helper.removed
+    assert "systemctl is-active --quiet docker-manager-os-42" in scripts[0]
+
+
+async def test_follow_unit_refollows_when_the_stream_ends_with_the_unit_active(monkeypatch):
+    first = BrokenStream([b"Setting up containerd.io\n"])
+    second = StreamHelper([b"Setting up containerd.io\n", b"Setting up docker-ce\n@@docker-manager-exit 0@@\n"])
+    started = fake_followers(monkeypatch, first, second)
+    fake_probes(monkeypatch, ACTIVE)
+    ctx = LogCtx()
+    assert await follow_unit(ctx, object(), "img", 42, timeout=5) == 0
+    assert started == [first, second]
+    assert first.removed and second.removed
+    assert "Lost the server's log – following it again\n" in ctx.text
+    assert ctx.text.endswith("Setting up docker-ce\n")
+
+
+async def test_follow_unit_keeps_trying_while_docker_is_unreachable(monkeypatch):
+    down = HostExecError("Couldn't start the helper container: Connection refused")
+    first = BrokenStream([b"Unpacking docker-ce\n"])
+    last = StreamHelper([b"@@docker-manager-exit 0@@\n"])
+    started = fake_followers(monkeypatch, first, down, down, last)
+    fake_probes(monkeypatch, down, requests.exceptions.ConnectionError("refused"), down, ACTIVE)
+    ctx = LogCtx()
+    assert await follow_unit(ctx, object(), "img", 42, timeout=5) == 0
+    assert started == [first, last]
+    assert first.removed and last.removed
+
+
+async def test_follow_unit_unit_gone_with_marker_in_log_uses_its_code(monkeypatch):
+    fake_followers(monkeypatch, BrokenStream([b"Setting up docker-ce\n"]))
+    fake_probes(monkeypatch, (0, "@@inactive@@\nSetting up docker-ce\nNo old installonly packages\n"
+                                 "@@docker-manager-exit 1@@\n"))
+    ctx = LogCtx()
+    assert await follow_unit(ctx, object(), "img", 42, timeout=5) == 1
+    # The re-read log reaches the job, so its text can still be judged (nothing to remove).
+    assert "No old installonly packages" in ctx.text
+    assert "@@docker-manager-exit" not in ctx.text
+
+
+async def test_follow_unit_odd_probe_answer_is_not_taken_as_gone(monkeypatch):
+    # A helper killed mid-probe exits 137 with no answer: not proof the unit stopped.
+    fake_followers(monkeypatch, BrokenStream([]), StreamHelper([b"@@docker-manager-exit 0@@\n"]))
+    fake_probes(monkeypatch, (137, ""), (-1, "Timed out after 30 s"), ACTIVE)
+    assert await follow_unit(LogCtx(), object(), "img", 42, timeout=5) == 0
+
+
+async def test_follow_unit_gives_up_at_the_overall_timeout(monkeypatch):
+    removed = []
+
+    class Broken(BrokenStream):
+        def remove(self, force=False):
+            removed.append(self)
+
+    monkeypatch.setattr("app.hostexec.start_helper", lambda *a, **k: Broken([]))
+    monkeypatch.setattr("app.hostexec.run_on_host", lambda *a, **k: ACTIVE)
+    monkeypatch.setattr("app.hostexec.RETRY_FIRST", 0.02)
+    monkeypatch.setattr("app.hostexec.RETRY_MAX", 0.02)
+    ctx = LogCtx()
+    with pytest.raises(UpdateFailed) as e:
+        await follow_unit(ctx, object(), "img", 42, timeout=0.3)
+    assert str(e.value).startswith("Still running on the server after")
+    assert len(removed) >= 2
+    assert "Lost the server's log – following it again" in ctx.text
+
+
+async def test_follow_unit_cancelled_removes_follower_and_propagates(monkeypatch):
+    release = threading.Event()
+    helper = StreamHelper([b"still going\n"], block=release)
+    fake_followers(monkeypatch, helper)
+    fake_probes(monkeypatch)
+    task = asyncio.ensure_future(follow_unit(LogCtx(), object(), "img", 42, timeout=5))
+    try:
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        release.set()
+    assert helper.removed
+
+
+async def test_follow_unit_cancelled_while_waiting_to_retry(monkeypatch):
+    first = BrokenStream([])
+    fake_followers(monkeypatch, first)
+    monkeypatch.setattr("app.hostexec.RETRY_FIRST", 60)
+    monkeypatch.setattr("app.hostexec.RETRY_MAX", 60)
+    fake_probes(monkeypatch, ACTIVE)
+    task = asyncio.ensure_future(follow_unit(LogCtx(), object(), "img", 42, timeout=600))
+    await asyncio.sleep(0.1)
+    assert not task.done()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert first.removed
 
 
 async def test_follow_unit_timeout_removes_follower(monkeypatch):
