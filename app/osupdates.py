@@ -30,7 +30,8 @@ class Package:
     repo: str | None
 
 
-_APT_INST = re.compile(r"^Inst (\S+)(?: \[([^\]]+)\])? \((\S+)(?: ([^\s,)\]]+))?")
+# Version stops at a space or ")"; the repo is the next word, unless it is the "[arch]".
+_APT_INST = re.compile(r"^Inst (\S+)(?: \[([^\]]+)\])? \(([^\s)]+)(?: ([^\s,()\[\]]+))?")
 _APT_REMV = re.compile(r"^Remv (\S+) \[([^\]]+)\]")
 
 
@@ -50,7 +51,8 @@ def parse_apt_simulate(output: str) -> tuple[list[Package], list[Package]]:
     return upgrades, removals
 
 
-_ARCH = r"(?:x86_64|noarch|aarch64|arm64|armv7hl|i[3-6]86|ppc64le|s390x|src)"
+# Any arch (riscv64, x86_64_v2, …): rows are anchored by their column position or ".arch".
+_ARCH = r"[A-Za-z0-9_]+"
 _DNF4_ROW = re.compile(rf"^(\S+)\.({_ARCH})\s+(\S+)\s+(\S+)\s*$")
 _DNF4_NAME_ONLY = re.compile(rf"^\S+\.{_ARCH}\s*$")
 _DNF4_TAIL = re.compile(r"^\s+(\S+)\s+(\S+)\s*$")
@@ -119,6 +121,8 @@ def parse_os_release(text: str) -> str | None:
 
 
 NOT_SUPPORTED = "Not supported on this server – it has neither apt nor dnf"
+UNREADABLE = "The package manager reported updates the dashboard couldn't read – see its output"
+RAW_LIMIT = 64 * 1024
 BUSY = "The package manager is busy (another update may be running) – try again in a few minutes"
 META_KEY = "os_status"
 LIST_TIMEOUT = 600
@@ -210,24 +214,70 @@ def _sections(output: str) -> tuple[dict[str, str], dict[str, str]]:
     return {k: "\n".join(v) for k, v in texts.items()}, values
 
 
-def _parse_listing(manager: Manager, rc: int, output: str):
-    """-> (updates, autoremove, old_kernels, reboot_needed, error or None)."""
+_APT_SUMMARY = re.compile(r"^(\d+) upgraded, (\d+) newly installed", re.MULTILINE)
+_SECTION_ERROR = re.compile(r"^Error:|Waiting for process|Failed to|\block\b", re.MULTILINE | re.IGNORECASE)
+_NOTHING_TO_DO = ("No old installonly packages", "Nothing to do")
+
+
+def _section_error(text: str, parsed: list[Package]) -> str | None:
+    """The error in a dnf preview section that read as an empty list, or None."""
+    if parsed or any(ok in text for ok in _NOTHING_TO_DO) or not _SECTION_ERROR.search(text):
+        return None
+    return hostexec.last_lines(text)
+
+
+@dataclass
+class _Listing:
+    """What a listing said. A list of None means "couldn't read it – keep the last one"."""
+    updates: list[Package]
+    autoremove: list[Package] | None
+    old_kernels: list[Package] | None
+    reboot_needed: bool | None
+    error: str | None = None  # with every list None: the whole listing failed
+
+
+def _whole_failure(error: str) -> _Listing:
+    return _Listing([], None, None, None, error)
+
+
+def _parse_listing(manager: Manager, rc: int, output: str) -> _Listing:
     sections, values = _sections(output)
     if manager == "apt":
         if rc != 0:
             busy = "Could not get lock" in output or "is held by process" in output
-            return [], [], [], None, BUSY if busy else hostexec.last_lines(output)
+            return _whole_failure(BUSY if busy else hostexec.last_lines(output))
         updates, _ = parse_apt_simulate(sections[""])
+        summary = _APT_SUMMARY.search(sections[""])
+        if summary and int(summary.group(1)) + int(summary.group(2)) != len(updates):
+            return _whole_failure(UNREADABLE)
         _, autoremove = parse_apt_simulate(sections.get("autoremove", ""))
-        return updates, autoremove, [], sections.get("reboot", "").strip() == "yes", None
+        return _Listing(updates, autoremove, [], sections.get("reboot", "").strip() == "yes")
     check_rc = int(values["rc"]) if "rc" in values else rc
     if check_rc not in (0, 100):
-        return [], [], [], None, hostexec.last_lines(sections[""] or output)
+        return _whole_failure(hostexec.last_lines(sections[""] or output))
     updates = parse_dnf_check_update(sections[""]) if check_rc == 100 else []
-    autoremove = parse_dnf_transaction(sections.get("autoremove", ""))
-    old_kernels = parse_dnf_transaction(sections.get("oldkernels", ""))
-    reboot = {"yes": True, "no": False}.get(sections.get("reboot", "").strip())
-    return updates, autoremove, old_kernels, reboot, None
+    if check_rc == 100 and not updates:
+        return _whole_failure(UNREADABLE)
+    listing = _Listing(updates, None, None,
+                       {"yes": True, "no": False}.get(sections.get("reboot", "").strip()))
+    errors = []
+    for key, attr in (("autoremove", "autoremove"), ("oldkernels", "old_kernels")):
+        text = sections.get(key, "")
+        packages = parse_dnf_transaction(text)
+        error = _section_error(text, packages)
+        if error:
+            errors.append(error)
+        else:
+            setattr(listing, attr, packages)
+    listing.error = " | ".join(errors) or None
+    return listing
+
+
+def _keep_tail(output: str) -> str:
+    """The raw output, cut to its last RAW_LIMIT characters (the end says most)."""
+    if len(output) <= RAW_LIMIT:
+        return output
+    return "… (earlier output cut)\n" + output[-RAW_LIMIT:]
 
 
 async def _run(client, image: str, script: str, timeout: float = 300) -> tuple[int, str]:
@@ -246,8 +296,15 @@ def _failed(previous: OsStatus | None, now: datetime, manager: Manager | None,
         old_kernels=previous.old_kernels if previous else [],
         reboot_needed=previous.reboot_needed if previous else None,
         error=error,
-        raw=raw,
+        raw=_keep_tail(raw) if raw is not None else None,
     )
+
+
+def _or_previous(packages: list[Package] | None, previous: OsStatus | None,
+                 attr: str) -> list[Package]:
+    if packages is not None:
+        return packages
+    return getattr(previous, attr) if previous else []
 
 
 async def refresh(client, image: str, store: Store, now: datetime) -> OsStatus:
@@ -259,17 +316,26 @@ async def refresh(client, image: str, store: Store, now: datetime) -> OsStatus:
         rc, output = await _run(client, image, DETECT_SCRIPT)
         first, _, rest = output.partition("\n")
         os_name = parse_os_release(rest)
-        if first.strip() in ("apt", "dnf"):
-            manager = first.strip()  # type: ignore[assignment]
-        if manager is None:
+        answer = first.strip()
+        if answer in ("apt", "dnf"):
+            manager = answer  # type: ignore[assignment]
+        if answer not in ("apt", "dnf", "none") and rc != 0:
+            # The script itself failed: that says nothing about the package manager.
+            status = _failed(previous, now, None, None,
+                             hostexec.last_lines(output) or f"exit code {rc}", output)
+        elif manager is None:
             status = OsStatus(now, None, os_name, [], [], [], None, error=NOT_SUPPORTED)
         else:
             rc, output = await _run(client, image, LIST_SCRIPTS[manager], LIST_TIMEOUT)
-            updates, autoremove, old, reboot, error = _parse_listing(manager, rc, output)
-            if error:
-                status = _failed(previous, now, manager, os_name, error, output)
+            listing = _parse_listing(manager, rc, output)
+            if listing.autoremove is None and listing.old_kernels is None and listing.error:
+                status = _failed(previous, now, manager, os_name, listing.error, output)
             else:
-                status = OsStatus(now, manager, os_name, updates, autoremove, old, reboot)
+                status = OsStatus(
+                    now, manager, os_name, listing.updates,
+                    _or_previous(listing.autoremove, previous, "autoremove"),
+                    _or_previous(listing.old_kernels, previous, "old_kernels"),
+                    listing.reboot_needed, error=listing.error, raw=_keep_tail(output))
     except (hostexec.HostExecError, requests.exceptions.RequestException, OSError) as e:
         status = _failed(previous, now, manager, os_name, str(e), None)
     store.set_meta(META_KEY, status.to_json())

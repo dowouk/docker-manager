@@ -78,6 +78,52 @@ def test_dnf_transaction_nothing_to_remove():
     assert parse_dnf_transaction("No old installonly packages found for removal.") == []
 
 
+def test_apt_simulate_odd_brackets():
+    # Item 8: an arch with no repo, and a version on its own, in the brackets.
+    out = (
+        "Inst foo [0.9] (1.0 [arm64])\n"
+        "Inst bar (2.0)\n"
+        "Inst baz [1] (2 Debian:12/stable [amd64])\n"
+    )
+    upgrades, _ = parse_apt_simulate(out)
+    assert upgrades == [
+        Package("foo", "0.9", "1.0", None),
+        Package("bar", None, "2.0", None),
+        Package("baz", "1", "2", "Debian:12/stable"),
+    ]
+
+
+def test_dnf_any_arch_token():
+    # Item 7: arches beyond a fixed list (riscv64, x86_64_v2) still parse.
+    dnf4 = (
+        "Last metadata expiration check: 0:01:00 ago on Sat 29 Nov 2026 09:02:11 GMT.\n\n"
+        "kernel-core.riscv64                5.14.0-503.el9          baseos\n"
+        "openssl.x86_64_v2                  1:3.2.2-6.el9           baseos\n"
+        "very-long-package-name.x86_64_v2\n"
+        "                                   2.0-1.el9               appstream\n"
+    )
+    assert [(p.name, p.new) for p in parse_dnf_check_update(dnf4)] == [
+        ("kernel-core", "5.14.0-503.el9"), ("openssl", "1:3.2.2-6.el9"),
+        ("very-long-package-name", "2.0-1.el9"),
+    ]
+    dnf5 = (
+        "Available upgrades\n"
+        " kernel-core            riscv64   5.14.0-503.el9  baseos\n"
+        " openssl                x86_64_v2 1:3.2.2-6.el9   baseos\n"
+    )
+    assert [p.name for p in parse_dnf_check_update(dnf5)] == ["kernel-core", "openssl"]
+    removing = (
+        "Removing:\n"
+        " kernel-core      riscv64     5.14.0-427.el9      @baseos       64 M\n"
+        " a-very-long-name-that-wraps\n"
+        "                  x86_64_v2   1.0-1.el9           @appstream    1 M\n"
+    )
+    assert parse_dnf_transaction(removing) == [
+        Package("kernel-core", "5.14.0-427.el9", None, "@baseos"),
+        Package("a-very-long-name-that-wraps", "1.0-1.el9", None, "@appstream"),
+    ]
+
+
 def test_parsers_ignore_garbage():
     junk = "random\nnoise\n"
     assert parse_apt_simulate(junk) == ([], [])
@@ -244,6 +290,109 @@ async def test_refresh_transport_error_reported_and_previous_kept(monkeypatch, s
     status = await refresh(None, "img", store, NOW + timedelta(hours=1))
     assert status.error == "socket gone"
     assert status.updates == first.updates
+
+
+async def test_refresh_keeps_raw_output_when_it_parses(monkeypatch, store):
+    # Item 2: the raw output is always kept, so odd lines can still be seen.
+    listing = apt_listing()
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, listing))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error is None
+    assert status.raw == listing
+
+
+async def test_refresh_raw_output_keeps_the_tail_of_long_output(monkeypatch, store):
+    listing = "x" * 100_000 + "\n" + apt_listing()
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, listing))
+    status = await refresh(None, "img", store, NOW)
+    assert len(status.raw) <= 64 * 1024 + 100
+    assert status.raw.endswith(listing[-1000:])
+
+
+async def test_refresh_dnf_rc_100_with_nothing_read_is_an_error(monkeypatch, store):
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, dnf_listing(100)))
+    first = await refresh(None, "img", store, NOW)
+    odd = "Some new dnf layout nobody has seen\n@@rc=100@@\n@@autoremove@@\n@@oldkernels@@\n@@reboot@@\nno\n"
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, odd))
+    status = await refresh(None, "img", store, NOW + timedelta(hours=1))
+    assert status.error == osupdates.UNREADABLE
+    assert status.updates == first.updates
+    assert status.autoremove == first.autoremove
+    assert status.raw == odd
+
+
+async def test_refresh_apt_count_mismatch_is_an_error(monkeypatch, store):
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, apt_listing()))
+    first = await refresh(None, "img", store, NOW)
+    listing = apt_listing().replace("4 upgraded, 1 newly installed", "6 upgraded, 1 newly installed")
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, listing))
+    status = await refresh(None, "img", store, NOW + timedelta(hours=1))
+    assert status.error == osupdates.UNREADABLE
+    assert status.updates == first.updates
+    assert status.raw == listing
+
+
+async def test_refresh_apt_without_summary_line_is_fine(monkeypatch, store):
+    listing = apt_listing().replace("4 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n", "")
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, listing))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error is None
+    assert len(status.updates) == 5
+
+
+@pytest.mark.parametrize("section_error", [
+    "Error: Failed to download metadata for repo 'baseos'",
+    "Waiting for process with pid 4242 to finish.",
+    "Failed to obtain rpm transaction lock",
+])
+@pytest.mark.parametrize("section", ["autoremove", "oldkernels"])
+async def test_refresh_dnf_section_error_keeps_that_list(monkeypatch, store, section, section_error):
+    # Item 9: an error in one section must not wipe that section's previous list.
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (0, dnf_listing(100)))
+    first = await refresh(None, "img", store, NOW)
+    if section == "autoremove":
+        listing = dnf_listing(0).replace(fx("dnf4_autoremove.txt"), section_error + "\n")
+    else:
+        listing = dnf_listing(0, old=section_error + "\n")
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (1, listing))
+    status = await refresh(None, "img", store, NOW + timedelta(hours=1))
+    assert status.updates == []  # the part that did work is fresh
+    if section == "autoremove":
+        assert status.autoremove == first.autoremove
+        assert status.old_kernels == first.old_kernels
+    else:
+        assert status.old_kernels == first.old_kernels
+        assert status.autoremove == first.autoremove
+    assert section_error.split(" ")[0] in status.error
+    assert status.raw == listing
+
+
+async def test_refresh_dnf_sections_nothing_to_do_are_empty(monkeypatch, store):
+    listing = dnf_listing(0, old=fx("dnf_oldinstallonly_none.txt")).replace(
+        fx("dnf4_autoremove.txt"), "Dependencies resolved.\nNothing to do.\nComplete!\n")
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (1, listing))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error is None
+    assert status.autoremove == [] and status.old_kernels == []
+
+
+async def test_refresh_detect_failure_is_an_error_not_unsupported(monkeypatch, store):
+    # Item 10: the detect script failing is not proof the server has no package manager.
+    fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, apt_listing()))
+    first = await refresh(None, "img", store, NOW)
+    fake_host(monkeypatch, (126, "nsenter: cannot open /proc/1/ns/mnt: Permission denied\n"))
+    status = await refresh(None, "img", store, NOW + timedelta(hours=1))
+    assert status.error != NOT_SUPPORTED
+    assert "Permission denied" in status.error
+    assert status.manager == "apt"
+    assert status.updates == first.updates
+
+
+async def test_refresh_detect_nonzero_with_clean_answer_still_counts(monkeypatch, store):
+    # No /etc/os-release makes the script exit 1, but its first line is still the answer.
+    fake_host(monkeypatch, (1, "none\n"))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error == NOT_SUPPORTED
 
 
 def test_load_status_none_when_nothing_stored(store):

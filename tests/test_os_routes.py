@@ -285,6 +285,14 @@ def test_server_page_shows_error_and_raw_output(settings, tmp_path):
     assert "Show the package manager's output" in html and "E: Could not get lock" in html
 
 
+def test_server_page_offers_raw_output_without_an_error(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status(raw="Inst odd-line-nobody-parsed"))
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert 'role="alert"' not in html.split("server-stats")[-1]
+    assert "Show the package manager's output" in html and "odd-line-nobody-parsed" in html
+
+
 def test_server_page_unsupported(settings, tmp_path):
     status = os_status(manager=None, updates=[], autoremove=[], old_kernels=[],
                        reboot_needed=None, error=NOT_SUPPORTED)
