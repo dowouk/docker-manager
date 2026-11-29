@@ -11,6 +11,7 @@ A small container that shows whether your Docker containers are on the newest im
 - [Release notes](#release-notes)
 - [Download updates ahead](#download-updates-ahead)
 - [Images](#images)
+- [Server updates](#server-updates)
 - [Filters and search](#filters-and-search)
 - [Checking settings](#checking-settings)
 - [Layout check](#layout-check)
@@ -204,6 +205,25 @@ Operators and Admins can press **Delete** on one image or **Tidy all unused**; b
 
 When the unused images take up more than **Unused images warning (GB)** under **Settings → Checking** (10 by default, 0 turns it off), the dashboard shows an **Unused images** card among the **Needs attention** cards, with a **Review** button. Separately, the [weekly digest](#notifications) gets a line such as "9 unused images, 6.4 GB" whenever there are any, whatever that setting says. That line alone never makes the digest send.
 
+## Server updates
+
+The **Server** page (in the menu, after Images) shows the operating system updates waiting on the server, the packages **autoremove** would take away and, on dnf servers, the old kernels that could be removed. It also says whether the server needs a reboot. Everyone can see it. The list is refreshed with each scheduled check and after each job below, and an Operator or Admin can press **Check now** to refresh it straight away. Checking only lists – it never changes anything. If the page can't read the output, it shows the raw output instead of failing.
+
+Admins can press **Install updates**, **Autoremove** and, on dnf servers, **Remove old kernels**. Each asks you to confirm and runs as a job in **History**, with its log. The commands run as root on the server:
+
+| Server | Install updates | Autoremove | Remove old kernels |
+| --- | --- | --- | --- |
+| apt (Debian, Ubuntu) | `apt-get update && apt-get -y upgrade --with-new-pkgs` | `apt-get -y autoremove` | – |
+| dnf (Fedora, RHEL and relatives) | `dnf -y upgrade` | `dnf -y autoremove` | `dnf -y remove --oldinstallonly` |
+
+On apt the dashboard keeps your existing config files when a package ships a new one, and doesn't ask questions. A job that runs longer than an hour is stopped.
+
+Each job runs on the server as a systemd unit called `docker-manager-os-<job id>`, so it carries on even if the dashboard stops. Its log is kept in `/var/log/docker-manager/` on the server (the last 20 are kept). Upgrading Docker itself restarts the dashboard; when it comes back it picks the job up again and shows the real result. If the server stops the job without reporting a result (a reboot, say), the job fails with that message.
+
+There is no **Reboot** button. When a reboot is needed the page tells you, and you restart the server yourself when it suits you. The weekly digest mentions waiting OS updates.
+
+This works on servers with apt or dnf and systemd. Anywhere else the page says "Not supported on this server" and offers no buttons.
+
 ## Filters and search
 
 Above the container list, filter chips narrow it down: **Needs update**, **Major only**, **Errors**, **Stopped**, **Not checkable**, **Skipped** and, when the layout check is on, **Layout problems**. Each chip shows a count. Press one or more chips to show containers matching any of them; press again to switch off. The search box matches the name, image or project. Your choice is remembered in your browser (not on the server), so it is still there next time, and **Esc** clears the search. The attention cards at the top follow the same filter.
@@ -267,6 +287,7 @@ Please read this before installing.
 - **The dashboard can control Docker on the server.** It needs the Docker socket (`/var/run/docker.sock`) to see and update containers, and access to that socket is the same as root access to the server. This is true on every server, not just the ones that run Mailcow.
 - **Sign-in is the protection.** Every page except `/healthz` needs a signed-in account. There is no default password. On a new install the only way in is the one-time setup token, which is kept in the `data` folder and shown in the container log, so whoever can read those is the owner. Roles limit what each person can do, but anyone who can use the Operator or Admin role can update containers, so give those out carefully. If you use Microsoft sign-in, the [Assignment required](#5-only-let-assigned-people-sign-in) step below matters too.
 - **On a server that runs Mailcow** the dashboard also runs with `pid: host` and `privileged: true`, so it can run Mailcow's `update.sh` directly on the server, exactly as you would by hand as root. Because the Docker socket already gives root-level control, these options remove friction rather than adding a new kind of risk. Don't think of the other servers as much safer – on all of them, sign-in is what protects you.
+- **The dashboard can run OS updates as root.** To run apt or dnf on the server, it starts short-lived helper containers with `privileged` and the server's PID namespace. This is no new power beyond the Docker socket, but it is root on the server, and only Admins can do it.
 - The dashboard is only reachable through your reverse proxy (Caddy or Traefik). The examples have no `ports:` section on purpose – please keep it that way.
 - Keep your `.env` file (secrets) private.
 - Secrets you save on the Settings page are encrypted – see [Settings](#settings) for what that does and doesn't protect.

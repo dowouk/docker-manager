@@ -62,6 +62,8 @@ services:
     volumes:
       # Lets the dashboard see and update containers. This is root-level
       # access to the server – the Entra sign-in is what protects it.
+      # It is also used to run OS updates on the server through a helper
+      # container (no extra options needed).
       - /var/run/docker.sock:/var/run/docker.sock
       # Your compose projects, mounted at the SAME path as on the server.
       - /docker:/docker
