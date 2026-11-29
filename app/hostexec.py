@@ -222,7 +222,8 @@ async def _probe(client, image: str, job_id: int) -> str | None:
 async def _follow_once(ctx, client, image: str, job_id: int, wait: float) -> tuple[bool, int | None]:
     """One follower, from the start of the log -> (it started, the exit code if it saw one).
 
-    Raises asyncio.TimeoutError after `wait` seconds. The follower is always removed.
+    Gives up after `wait` seconds (the caller judges what that means). The follower is
+    always removed.
     """
     unit, log = unit_name(job_id), shlex.quote(log_path(job_id))
     script = (
