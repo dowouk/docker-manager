@@ -195,7 +195,8 @@ def _probe_script(job_id: int) -> str:
     """Is the unit still active? If not, the whole log, to look for its exit marker."""
     unit, log = unit_name(job_id), shlex.quote(log_path(job_id))
     return (f"if systemctl is-active --quiet {unit}; then echo @@active@@; "
-            f"else echo @@inactive@@; cat {log} 2>/dev/null; fi")
+            # No log (lost on reboot, or the unit never started) is still a clean answer.
+            f"else echo @@inactive@@; cat {log} 2>/dev/null || true; fi")
 
 
 async def _probe(client, image: str, job_id: int) -> str | None:

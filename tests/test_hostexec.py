@@ -315,6 +315,32 @@ async def test_follow_unit_gives_up_at_the_overall_timeout(monkeypatch):
     assert "Lost the server's log – following it again" in ctx.text
 
 
+@pytest.mark.parametrize("systemctl_rc, log_text, expected", [
+    (0, "anything\n", "@@active@@\n"),
+    (3, "Setting up docker-ce\n@@docker-manager-exit 0@@\n",
+     "@@inactive@@\nSetting up docker-ce\n@@docker-manager-exit 0@@\n"),
+    (3, None, "@@inactive@@\n"),  # no log at all (lost on reboot): still a clean answer
+])
+def test_probe_script_answers_cleanly(tmp_path, monkeypatch, systemctl_rc, log_text, expected):
+    import shutil
+    import subprocess
+
+    bin_dir, log_dir = tmp_path / "bin", tmp_path / "logs"
+    bin_dir.mkdir()
+    log_dir.mkdir()
+    stub = bin_dir / "systemctl"
+    stub.write_text(f"#!/bin/sh\nexit {systemctl_rc}\n")
+    stub.chmod(0o755)
+    monkeypatch.setattr("app.hostexec.LOG_DIR", str(log_dir))
+    if log_text is not None:
+        (log_dir / "os-42.log").write_text(log_text)
+    out = subprocess.run(
+        [shutil.which("bash"), "-c", hostexec._probe_script(42)], capture_output=True, text=True,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+    )
+    assert (out.returncode, out.stdout) == (0, expected)
+
+
 async def test_follow_unit_cancelled_removes_follower_and_propagates(monkeypatch):
     release = threading.Event()
     helper = StreamHelper([b"still going\n"], block=release)
