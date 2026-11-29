@@ -357,3 +357,27 @@ async def test_heartbeat_url_never_reaches_the_logs(monkeypatch, caplog):
     finally:
         for n, level in saved.items():
             logging.getLogger(n).setLevel(level)
+
+
+async def test_scheduled_check_refreshes_os(monkeypatch):
+    order = []
+    monkeypatch.setattr(sched_mod, "run_check", AsyncMock(side_effect=lambda app: order.append("check")))
+    monkeypatch.setattr(sched_mod, "check_failed", lambda r: False)
+    monkeypatch.setattr(sched_mod, "refresh_os", AsyncMock(side_effect=lambda app: order.append("os")))
+    beat = AsyncMock()
+    monkeypatch.setattr(sched_mod, "heartbeat", beat)
+    app = fake_app()
+    await sched_mod.scheduled_check(app)
+    assert order == ["check", "os"]
+    beat.assert_awaited_once()
+
+
+async def test_scheduled_check_heartbeat_survives_os_refresh_error(monkeypatch):
+    monkeypatch.setattr(sched_mod, "run_check", AsyncMock(return_value=object()))
+    monkeypatch.setattr(sched_mod, "check_failed", lambda r: False)
+    monkeypatch.setattr(sched_mod, "refresh_os", AsyncMock(side_effect=RuntimeError("os boom")))
+    beat = AsyncMock()
+    monkeypatch.setattr(sched_mod, "heartbeat", beat)
+    app = fake_app()
+    await sched_mod.scheduled_check(app)
+    beat.assert_awaited_once_with(app.state.http, app.state.settings.heartbeat_url, False)

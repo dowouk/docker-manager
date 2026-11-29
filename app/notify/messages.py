@@ -78,8 +78,9 @@ def updates_found_message(updates: list[UpdateItem], settings: Settings) -> Rend
 def job_message(kind_label: str, target: str, status: Literal["succeeded", "failed"],
                 user: str, job_id: int, settings: Settings) -> Rendered:
     word = "failed" if status == "failed" else "finished"
-    # Restart / Stop / Start / Apply config name themselves; every other job is an update.
-    noun = kind_label.lower() if kind_label in ("Restart", "Stop", "Start", "Apply config") else "update"
+    # These name themselves; every other job (an OS update too) is an update.
+    names_itself = ("Restart", "Stop", "Start", "Apply config", "Autoremove", "Remove old kernels")
+    noun = kind_label.lower() if kind_label in names_itself else "update"
     headline = f"{noun} {word} – {target}"
     return _render("job", f"{settings.server_name}: {headline}", settings,
                    _link(settings, f"/jobs/{job_id}"), "Open the job",

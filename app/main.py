@@ -103,6 +103,10 @@ FLASH = {
     "self_updated": (f"The dashboard restarted – now running version {__version__}", "ok"),
     "tidy_nothing": ("Nothing to tidy", "ok"),
     "images_failed": ("Couldn't read the images from Docker – see the server logs", "error"),
+    "os_checked": ("Checked the server for updates", "ok"),
+    "os_check_failed": ("Couldn't check the server for updates – see the server logs", "error"),
+    "os_no_image": ("The dashboard couldn't find its own container, so it can't run anything "
+                    "on the server – see the server logs", "error"),
 }
 
 # Same idea for the Settings page.
@@ -157,6 +161,9 @@ JOB_KIND_LABELS = {
     "start": "Start",
     "config": "Apply config",
     "tidy": "Tidy images",
+    "os_upgrade": "OS update",
+    "os_autoremove": "Autoremove",
+    "os_oldkernels": "Remove old kernels",
 }
 SELF_RESTART_WAIT = 600.0
 SELF_UPDATE_GRACE = 30.0
@@ -213,6 +220,29 @@ async def run_check(app: FastAPI) -> CheckResult:
         except Exception:
             log.warning("Couldn't start to download updates ahead", exc_info=True)
     return result
+
+
+async def _refresh_os_locked(app: FastAPI, image: str) -> osupdates.OsStatus:
+    """List what is waiting on the server, one listing at a time."""
+    async with app.state.os_lock:
+        return await osupdates.refresh(app.state.docker, image, app.state.store,
+                                       datetime.now(timezone.utc))
+
+
+async def refresh_os(app: FastAPI) -> osupdates.OsStatus | None:
+    """List the server's OS updates unless a job is running. Never raises.
+
+    Returns None when it did nothing: the runner was busy (a package manager may be at
+    work), or the dashboard couldn't find its own image.
+    """
+    if app.state.runner.busy:
+        return None
+    try:
+        image = await asyncio.to_thread(hostexec.own_image, app.state.docker)
+        return await _refresh_os_locked(app, image)
+    except Exception:  # noqa: BLE001 – the page shows the last listing
+        log.exception("Couldn't check the server for OS updates")
+        return None
 
 
 def _latest(app: FastAPI) -> CheckResult | None:
@@ -442,6 +472,7 @@ def create_app(
     # Changes on every start: the restart page compares it to tell when this process is replaced.
     app.state.boot_id = secrets.token_hex(8)
     app.state.check_lock = asyncio.Lock()
+    app.state.os_lock = asyncio.Lock()
     app.state.background = set()
 
     def spawn_background(coro) -> asyncio.Task:
@@ -1589,6 +1620,76 @@ def create_app(
         if row is None:
             raise HTTPException(status_code=404, detail="Not an unused image")
         return submit("tidy", row.name, user, tidy_work([row.id]))
+
+    def os_changeable(status: osupdates.OsStatus | None) -> bool:
+        return bool(status is not None and status.manager
+                    and status.error != osupdates.NOT_SUPPORTED)
+
+    @app.get("/server", response_class=HTMLResponse)
+    async def server_page(request: Request, msg: str = "",
+                          user: User = Depends(require_role(Role.VIEWER))):
+        status = osupdates.load_status(app.state.store)
+        return render(
+            request, "server.html", user,
+            status=status,
+            can_check=user.role >= Role.OPERATOR,
+            can_change=user.role >= Role.ADMIN and os_changeable(status),
+            flash=FLASH.get(msg),
+        )
+
+    # Before /server/{action}, so the fixed path is never taken for an action.
+    @app.post("/server/check", dependencies=[Depends(verify_csrf)])
+    async def server_check(user: User = Depends(require_role(Role.OPERATOR))):
+        if runner.busy:
+            return _redirect("/server?msg=busy")
+        if await refresh_os(app) is None:
+            return _redirect("/server?msg=busy" if runner.busy else "/server?msg=os_check_failed")
+        return _redirect("/server?msg=os_checked")
+
+    @app.post("/server/{action}", dependencies=[Depends(verify_csrf)])
+    async def server_change(action: str, user: User = Depends(require_role(Role.ADMIN))):
+        if action not in osupdates.OS_KINDS:
+            raise HTTPException(status_code=404, detail="Not found")
+        status = osupdates.load_status(app.state.store)
+        if status is None:
+            raise HTTPException(status_code=400, detail="The server hasn't been checked yet")
+        if not os_changeable(status) or (status.manager, action) not in osupdates.ACTION_SCRIPTS:
+            raise HTTPException(status_code=400, detail="Not supported on this server")
+        # A unit from a job the dashboard lost track of may still be running on the server.
+        if runner.busy or app.state.store.running_jobs(osupdates.OS_KINDS):
+            return _redirect("/server?msg=busy")
+        client = app.state.docker
+        try:
+            image = await asyncio.to_thread(hostexec.own_image, client)
+        except hostexec.HostExecError:
+            log.exception("Couldn't find the dashboard's own image for an OS job")
+            return _redirect("/server?msg=os_no_image")
+        change = osupdates.os_job(client, image, status.manager, action)
+
+        async def list_again(ctx: JobContext) -> None:
+            ctx.log("Checking the server for updates again…\n")
+            try:
+                await _refresh_os_locked(app, image)
+            except Exception:  # noqa: BLE001 – the job's own outcome stands
+                log.exception("The OS listing after a job failed")
+                ctx.log("Checking the server again failed – press Check now on the Server page\n")
+
+        async def work(ctx: JobContext) -> None:
+            try:
+                await change(ctx)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                await list_again(ctx)
+                raise
+            else:
+                await list_again(ctx)
+
+        try:
+            job_id = submit_job(action, app.state.settings.server_name, user, work)
+        except BusyError:
+            return _redirect("/server?msg=busy")
+        return _redirect(f"/jobs/{job_id}")
 
     @app.api_route("/healthz", methods=["GET", "HEAD"], include_in_schema=False)
     async def healthz():

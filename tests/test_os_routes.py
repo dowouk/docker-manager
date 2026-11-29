@@ -168,3 +168,304 @@ def test_startup_survives_a_failing_reattach(settings, tmp_path, monkeypatch):
     monkeypatch.setattr(store, "running_jobs", broken)
     with TestClient(app) as c:
         assert c.get("/healthz").status_code == 200
+
+
+# --- The Server page ------------------------------------------------------------------
+
+import asyncio  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+
+from app import osupdates  # noqa: E402
+from app.jobs import BUSY_MESSAGE  # noqa: E402
+from app.main import JOB_KIND_LABELS  # noqa: E402
+from app.osupdates import NOT_SUPPORTED, OsStatus, Package  # noqa: E402
+from app.roles import Role  # noqa: E402
+from auth_helpers import CSRF, assert_all_routes_guarded, logged_in_client  # noqa: E402
+from test_routes import FakeRunner, make_app  # noqa: E402
+
+CHECKED = datetime(2026, 11, 29, 9, 30, tzinfo=timezone.utc)
+
+
+def os_status(manager="dnf", **kw):
+    fields = dict(
+        checked_at=CHECKED, manager=manager, os_name="Rocky Linux 9.5",
+        updates=[Package("openssl-libs", "3.0.7-27.el9", "3.0.7-29.el9", "baseos"),
+                 Package("docker-ce", "27.3.1", "27.4.0", "docker-ce-stable")],
+        autoremove=[Package("libfoo-old", "1.2", None, None)],
+        old_kernels=[Package("kernel-core", "5.14.0-427.el9", None, None)] if manager == "dnf" else [],
+        reboot_needed=False,
+    )
+    fields.update(kw)
+    return OsStatus(**fields)
+
+
+def server_app(settings, tmp_path, status=None, runner=None):
+    app = make_app(settings, tmp_path, runner=runner)
+    if status is not None:
+        app.state.store.set_meta("os_status", status.to_json())
+    return app
+
+
+@pytest.fixture
+def own(monkeypatch):
+    monkeypatch.setattr(hostexec, "own_image", lambda client: "sha256:own")
+
+
+def test_server_page_lists_updates_for_viewer(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status())
+    with logged_in_client(app, Role.VIEWER) as c:
+        r = c.get("/server")
+    assert r.status_code == 200
+    html = r.text
+    assert "Rocky Linux 9.5" in html and "dnf" in html
+    assert "openssl-libs" in html and "3.0.7-29.el9" in html and "docker-ce-stable" in html
+    assert "Updates waiting (2)" in html
+    assert "libfoo-old" in html and "kernel-core" in html
+    assert "Install updates" not in html and "/server/os_upgrade" not in html
+    assert "/server/check" not in html  # Check now is for Operators
+    assert 'href="/server" aria-current="page"' in html
+
+
+def test_server_page_admin_sees_buttons_dnf(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status())
+    with logged_in_client(app, Role.ADMIN) as c:
+        html = c.get("/server").text
+    for action, button in (("os_upgrade", "Install updates"), ("os_autoremove", "Autoremove"),
+                           ("os_oldkernels", "Remove old kernels")):
+        assert f'action="/server/{action}"' in html and button in html
+    assert ('data-confirm="Install 2 updates on the server?" data-confirm-detail="Docker may '
+            'restart if it is one of them – the dashboard will pick the job up again."') in html
+    assert "Old kernels (1)" in html and "Autoremove (1)" in html
+    assert 'action="/server/check"' in html and 'id="confirm-dialog"' in html
+
+
+def test_server_page_apt_has_no_old_kernels_button(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status("apt", os_name="Debian GNU/Linux 12"))
+    with logged_in_client(app, Role.ADMIN) as c:
+        html = c.get("/server").text
+    assert 'action="/server/os_upgrade"' in html
+    assert "Old kernels" not in html and "/server/os_oldkernels" not in html
+
+
+def test_server_page_empty_lists(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status(updates=[], autoremove=[], old_kernels=[]))
+    with logged_in_client(app, Role.ADMIN) as c:
+        html = c.get("/server").text
+    assert "Everything is up to date." in html and "Nothing to remove." in html
+    assert "/server/os_upgrade" not in html
+
+
+def test_server_page_reboot_notice(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status(reboot_needed=True))
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert ("The server needs a reboot to finish installing updates – reboot it by hand "
+            "when it suits you.") in html
+
+
+def test_server_page_shows_error_and_raw_output(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status(error=osupdates.BUSY, raw="E: Could not get lock"))
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "The package manager is busy" in html
+    assert "Show the package manager's output" in html and "E: Could not get lock" in html
+
+
+def test_server_page_unsupported(settings, tmp_path):
+    status = os_status(manager=None, updates=[], autoremove=[], old_kernels=[],
+                       reboot_needed=None, error=NOT_SUPPORTED)
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, status, runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        html = c.get("/server").text
+        assert "Not supported on this server" in html
+        for action in osupdates.OS_KINDS:
+            assert f"/server/{action}" not in html
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+    assert r.status_code == 400
+    assert runner.submitted == []
+
+
+def test_server_page_not_checked_yet(settings, tmp_path):
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.OPERATOR) as c:
+        html = c.get("/server").text
+    assert "Not checked yet – press Check now." in html
+    assert 'action="/server/check"' in html
+
+
+def test_change_needs_admin(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.OPERATOR, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+    assert r.status_code == 403
+    assert runner.submitted == []
+
+
+def test_change_needs_csrf(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": "wrong"})
+    assert r.status_code == 403
+    assert runner.submitted == []
+
+
+def test_change_submits_job(settings, tmp_path, own, monkeypatch):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+    assert r.status_code == 303 and r.headers["location"] == "/jobs/7"
+    kind, target, user, _ = runner.submitted[0]
+    assert kind == "os_upgrade" and target == settings.server_name
+
+
+def test_change_job_runs_the_action_then_lists_again(settings, tmp_path, own, monkeypatch):
+    calls = []
+
+    def fake_os_job(client, image, manager, action):
+        async def run(ctx):
+            calls.append(("job", image, manager, action))
+        return run
+
+    async def fake_refresh(client, image, store, now):
+        assert app.state.os_lock.locked()
+        calls.append(("refresh", image))
+        return os_status()
+
+    monkeypatch.setattr(osupdates, "os_job", fake_os_job)
+    monkeypatch.setattr(osupdates, "refresh", fake_refresh)
+    monkeypatch.setattr("app.main.run_check", lambda app: asyncio.sleep(0))
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        c.post("/server/os_oldkernels", data={"csrf_token": CSRF})
+        work = runner.submitted[0][3]
+        ctx = type("Ctx", (), {"job_id": 7, "log": staticmethod(lambda t: None)})()
+        c.portal.call(work, ctx)
+    assert calls == [("job", "sha256:own", "dnf", "os_oldkernels"), ("refresh", "sha256:own")]
+
+
+def test_change_while_runner_busy(settings, tmp_path, own):
+    app = server_app(settings, tmp_path, os_status(), runner=FakeRunner(busy=True))
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
+        assert BUSY_MESSAGE in c.get("/server?msg=busy").text
+
+
+def test_change_refused_while_an_os_job_row_is_running(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    app.state.store.create_job("os_autoremove", "server", "admin@example.com")
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+    assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
+    assert runner.submitted == []
+
+
+def test_change_without_own_image_is_readable(settings, tmp_path, monkeypatch):
+    def no_image(client):
+        raise hostexec.HostExecError("The dashboard couldn't find its own container")
+
+    monkeypatch.setattr(hostexec, "own_image", no_image)
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        assert r.status_code == 303
+        assert "couldn&#39;t find its own container" in c.get(r.headers["location"]).text
+    assert runner.submitted == []
+
+
+def test_change_without_status_is_refused(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+    assert r.status_code == 400
+    assert runner.submitted == []
+
+
+def test_apt_oldkernels_refused(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status("apt"), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_oldkernels", data={"csrf_token": CSRF})
+    assert r.status_code == 400
+    assert runner.submitted == []
+
+
+def test_unknown_action_is_404(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/reboot", data={"csrf_token": CSRF})
+    assert r.status_code == 404
+    assert runner.submitted == []
+
+
+def test_check_now_operator(settings, tmp_path, own, monkeypatch):
+    calls = []
+
+    async def fake_refresh(client, image, store, now):
+        calls.append(image)
+        return os_status()
+
+    monkeypatch.setattr(osupdates, "refresh", fake_refresh)
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.OPERATOR, follow_redirects=False) as c:
+        r = c.post("/server/check", data={"csrf_token": CSRF})
+        assert r.status_code == 303 and r.headers["location"] == "/server?msg=os_checked"
+        assert "Checked the server for updates" in c.get("/server?msg=os_checked").text
+    assert calls == ["sha256:own"]
+
+
+def test_check_now_needs_operator(settings, tmp_path, own, monkeypatch):
+    monkeypatch.setattr(osupdates, "refresh", lambda *a: pytest.fail("must not run"))
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.VIEWER, follow_redirects=False) as c:
+        r = c.post("/server/check", data={"csrf_token": CSRF})
+    assert r.status_code == 403
+
+
+def test_check_now_while_busy(settings, tmp_path, own, monkeypatch):
+    monkeypatch.setattr(osupdates, "refresh", lambda *a: pytest.fail("must not run"))
+    app = server_app(settings, tmp_path, runner=FakeRunner(busy=True))
+    with logged_in_client(app, Role.OPERATOR, follow_redirects=False) as c:
+        r = c.post("/server/check", data={"csrf_token": CSRF})
+    assert r.headers["location"] == "/server?msg=busy"
+
+
+def test_check_now_without_own_image_is_readable(settings, tmp_path, monkeypatch):
+    def no_image(client):
+        raise hostexec.HostExecError("The dashboard couldn't find its own container")
+
+    monkeypatch.setattr(hostexec, "own_image", no_image)
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.OPERATOR, follow_redirects=False) as c:
+        r = c.post("/server/check", data={"csrf_token": CSRF})
+        assert r.status_code == 303
+        page = c.get(r.headers["location"])
+    assert page.status_code == 200
+    assert "couldn&#39;t check the server" in page.text.lower()
+
+
+async def test_refresh_os_skips_when_runner_busy(settings, tmp_path, monkeypatch):
+    from app.main import refresh_os
+
+    monkeypatch.setattr(osupdates, "refresh", lambda *a: pytest.fail("must not run"))
+    app = server_app(settings, tmp_path, runner=FakeRunner(busy=True))
+    assert await refresh_os(app) is None
+
+
+def test_os_job_labels():
+    assert JOB_KIND_LABELS["os_upgrade"] == "OS update"
+    assert JOB_KIND_LABELS["os_autoremove"] == "Autoremove"
+    assert JOB_KIND_LABELS["os_oldkernels"] == "Remove old kernels"
+
+
+def test_server_routes_guarded(settings, tmp_path):
+    assert_all_routes_guarded(server_app(settings, tmp_path))

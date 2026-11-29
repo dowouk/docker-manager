@@ -233,7 +233,7 @@ def test_nav_has_images_between_layout_and_users(client_for, seeded):  # noqa: F
     c, _ = client_for(result=seeded)
     nav = re.search(r'<nav class="site-nav".*?</nav>', c.get("/images").text, re.S).group(0)
     links = re.findall(r'<a href="(/[a-z]*)"', nav)
-    assert links == ["/", "/history", "/layout", "/images", "/users", "/settings"]
+    assert links == ["/", "/history", "/layout", "/images", "/server", "/users", "/settings"]
     assert '<a href="/images" aria-current="page">' in nav
 
 
