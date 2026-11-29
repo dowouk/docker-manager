@@ -184,6 +184,11 @@ class OsStatus:
         return cls(**data)
 
 
+def list_stamp(status: OsStatus) -> str:
+    """Names one listing: a change form posts it back, so it acts only on what was shown."""
+    return _to_iso(status.checked_at)
+
+
 def load_status(store: Store) -> OsStatus | None:
     text = store.get_meta(META_KEY)
     if not text:

@@ -198,6 +198,8 @@ def test_startup_survives_a_failing_reattach(settings, tmp_path, monkeypatch):
 # --- The Server page ------------------------------------------------------------------
 
 CHECKED = datetime(2026, 11, 29, 9, 30, tzinfo=timezone.utc)
+# A change form posts the checked_at of the list it showed.
+CHANGE = {"csrf_token": CSRF, "checked_at": "2026-11-29T09:30:00+00:00"}
 
 
 def os_status(manager="dnf", **kw):
@@ -247,8 +249,8 @@ def test_server_page_admin_sees_buttons_dnf(settings, tmp_path):
     for action, button in (("os_upgrade", "Install updates"), ("os_autoremove", "Autoremove"),
                            ("os_oldkernels", "Remove old kernels")):
         assert f'action="/server/{action}"' in html and button in html
-    assert ('data-confirm="Install 2 updates on the server?" data-confirm-detail="Docker may '
-            'restart if it is one of them – the dashboard will pick the job up again."') in html
+    assert ('data-confirm="Install 2 updates on the server?" data-confirm-detail="openssl-libs, '
+            'docker-ce. Docker may restart if it is one of them – the dashboard will pick the job up again."') in html
     assert "Old kernels (1)" in html and "Autoremove (1)" in html
     assert 'action="/server/check"' in html and 'id="confirm-dialog"' in html
 
@@ -303,7 +305,7 @@ def test_server_page_unsupported(settings, tmp_path):
         assert "Not supported on this server" in html
         for action in osupdates.OS_KINDS:
             assert f"/server/{action}" not in html
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
     assert r.status_code == 400
     assert runner.submitted == []
 
@@ -320,7 +322,7 @@ def test_change_needs_admin(settings, tmp_path, own):
     runner = FakeRunner()
     app = server_app(settings, tmp_path, os_status(), runner=runner)
     with logged_in_client(app, Role.OPERATOR, follow_redirects=False) as c:
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
     assert r.status_code == 403
     assert runner.submitted == []
 
@@ -338,7 +340,7 @@ def test_change_submits_job(settings, tmp_path, own, monkeypatch):
     runner = FakeRunner()
     app = server_app(settings, tmp_path, os_status(), runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
     assert r.status_code == 303 and r.headers["location"] == "/jobs/7"
     kind, target, user, _ = runner.submitted[0]
     assert kind == "os_upgrade" and target == settings.server_name
@@ -363,7 +365,7 @@ def test_change_job_runs_the_action_then_lists_again(settings, tmp_path, own, mo
     runner = FakeRunner()
     app = server_app(settings, tmp_path, os_status(), runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        c.post("/server/os_oldkernels", data={"csrf_token": CSRF})
+        c.post("/server/os_oldkernels", data=CHANGE)
         work = runner.submitted[0][3]
         ctx = type("Ctx", (), {"job_id": 7, "log": staticmethod(lambda t: None)})()
         c.portal.call(work, ctx)
@@ -373,7 +375,7 @@ def test_change_job_runs_the_action_then_lists_again(settings, tmp_path, own, mo
 def test_change_while_runner_busy(settings, tmp_path, own):
     app = server_app(settings, tmp_path, os_status(), runner=FakeRunner(busy=True))
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
         assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
         assert BUSY_MESSAGE in c.get("/server?msg=busy").text
 
@@ -383,7 +385,7 @@ def test_change_refused_while_an_os_job_row_is_running(settings, tmp_path, own):
     app = server_app(settings, tmp_path, os_status(), runner=runner)
     app.state.store.create_job("os_autoremove", "server", "admin@example.com")
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
     assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
     assert runner.submitted == []
 
@@ -394,11 +396,51 @@ def test_change_refused_while_a_listing_is_running(settings, tmp_path, own):
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
         c.portal.call(app.state.os_lock.acquire)
         try:
-            r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+            r = c.post("/server/os_upgrade", data=CHANGE)
         finally:
             c.portal.call(app.state.os_lock.release)
     assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
     assert runner.submitted == []
+
+
+@pytest.mark.parametrize("form", [
+    {"csrf_token": CSRF, "checked_at": "2026-11-29T08:00:00+00:00"},  # an older list
+    {"csrf_token": CSRF},  # no list at all
+])
+def test_change_refused_when_the_list_changed(settings, tmp_path, own, form):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_autoremove", data=form)
+        assert r.status_code == 303 and r.headers["location"] == "/server?msg=os_list_changed"
+        assert "The list changed since you opened the page – look again" in c.get(r.headers["location"]).text
+    assert runner.submitted == []
+
+
+def test_change_refused_when_the_last_listing_failed(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(error=osupdates.BUSY), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        r = c.post("/server/os_upgrade", data=CHANGE)
+    assert r.status_code == 303 and r.headers["location"] == "/server?msg=os_list_changed"
+    assert runner.submitted == []
+
+
+def test_server_page_change_forms_carry_the_list_they_show(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status())
+    with logged_in_client(app, Role.ADMIN) as c:
+        html = c.get("/server").text
+    assert html.count('name="checked_at" value="2026-11-29T09:30:00+00:00"') == 3
+    # The install confirm names the packages, as the removals do.
+    assert 'data-confirm-detail="openssl-libs, docker-ce' in html
+
+
+def test_server_page_offers_no_change_after_a_failed_listing(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status(error=osupdates.BUSY))
+    with logged_in_client(app, Role.ADMIN) as c:
+        html = c.get("/server").text
+    assert "openssl-libs" in html  # the last list still shows
+    assert 'action="/server/os_' not in html
 
 
 def test_change_without_own_image_is_readable(settings, tmp_path, monkeypatch):
@@ -409,7 +451,7 @@ def test_change_without_own_image_is_readable(settings, tmp_path, monkeypatch):
     runner = FakeRunner()
     app = server_app(settings, tmp_path, os_status(), runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
         assert r.status_code == 303
         assert "couldn&#39;t find its own container" in c.get(r.headers["location"]).text
     assert runner.submitted == []
@@ -419,7 +461,7 @@ def test_change_without_status_is_refused(settings, tmp_path, own):
     runner = FakeRunner()
     app = server_app(settings, tmp_path, runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        r = c.post("/server/os_upgrade", data=CHANGE)
     assert r.status_code == 400
     assert runner.submitted == []
 
@@ -428,7 +470,7 @@ def test_apt_oldkernels_refused(settings, tmp_path, own):
     runner = FakeRunner()
     app = server_app(settings, tmp_path, os_status("apt"), runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/os_oldkernels", data={"csrf_token": CSRF})
+        r = c.post("/server/os_oldkernels", data=CHANGE)
     assert r.status_code == 400
     assert runner.submitted == []
 
@@ -437,7 +479,7 @@ def test_unknown_action_is_404(settings, tmp_path, own):
     runner = FakeRunner()
     app = server_app(settings, tmp_path, os_status(), runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
-        r = c.post("/server/reboot", data={"csrf_token": CSRF})
+        r = c.post("/server/reboot", data=CHANGE)
     assert r.status_code == 404
     assert runner.submitted == []
 

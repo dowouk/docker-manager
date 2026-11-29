@@ -86,8 +86,9 @@
   <div class="block-head">
     <h2 id="updates-heading">Updates waiting ({{ n }})</h2>
     {% if can_change and n %}
-    <form method="post" action="/server/os_upgrade" data-confirm="Install {{ n }} update{{ '' if n == 1 else 's' }} on the server?" data-confirm-detail="Docker may restart if it is one of them – the dashboard will pick the job up again." data-confirm-button="Install updates">
+    <form method="post" action="/server/os_upgrade" data-confirm="Install {{ n }} update{{ '' if n == 1 else 's' }} on the server?" data-confirm-detail="{{ status.updates | map(attribute='name') | join(', ') }}. Docker may restart if it is one of them – the dashboard will pick the job up again." data-confirm-button="Install updates">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="checked_at" value="{{ list_stamp }}">
       <button type="submit" class="button button-danger">Install updates</button>
     </form>
     {% endif %}
@@ -123,6 +124,7 @@
     {% if can_change and n %}
     <form method="post" action="/server/{{ action }}" data-confirm="{{ question % (n, '' if n == 1 else 's') }}" data-confirm-detail="{{ packages | map(attribute='name') | join(', ') }}" data-confirm-button="{{ button }}">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="checked_at" value="{{ list_stamp }}">
       <button type="submit" class="button button-danger">{{ button }}</button>
     </form>
     {% endif %}

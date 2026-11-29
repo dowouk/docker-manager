@@ -106,6 +106,7 @@ FLASH = {
     "images_failed": ("Couldn't read the images from Docker – see the server logs", "error"),
     "os_checked": ("Checked the server for updates", "ok"),
     "os_check_failed": ("Couldn't check the server for updates – see the server logs", "error"),
+    "os_list_changed": ("The list changed since you opened the page – look again", "error"),
     "os_no_image": ("The dashboard couldn't find its own container, so it can't run anything "
                     "on the server – see the server logs", "error"),
 }
@@ -1705,7 +1706,10 @@ def create_app(
             stats=await server_stats(status),
             uptime_text=serverstats.uptime_text,
             can_check=user.role >= Role.OPERATOR,
-            can_change=user.role >= Role.ADMIN and os_changeable(status),
+            # After a failed listing the lists shown may be out of date: nothing to act on.
+            can_change=(user.role >= Role.ADMIN and os_changeable(status)
+                        and not status.error),
+            list_stamp=osupdates.list_stamp(status) if status else "",
             flash=FLASH.get(msg),
         )
 
@@ -1724,7 +1728,8 @@ def create_app(
         return _redirect("/server?msg=os_checked")
 
     @app.post("/server/{action}", dependencies=[Depends(verify_csrf)])
-    async def server_change(action: str, user: User = Depends(require_role(Role.ADMIN))):
+    async def server_change(action: str, checked_at: str = Form(""),
+                            user: User = Depends(require_role(Role.ADMIN))):
         if action not in osupdates.OS_KINDS:
             raise HTTPException(status_code=404, detail="Not found")
         status = osupdates.load_status(app.state.store)
@@ -1732,6 +1737,9 @@ def create_app(
             raise HTTPException(status_code=400, detail="The server hasn't been checked yet")
         if not os_changeable(status) or (status.manager, action) not in osupdates.ACTION_SCRIPTS:
             raise HTTPException(status_code=400, detail="Not supported on this server")
+        # Act only on the list the Admin saw: the one the page showed, from a listing that worked.
+        if status.error or checked_at != osupdates.list_stamp(status):
+            return _redirect("/server?msg=os_list_changed")
         # A unit from a job the dashboard lost track of may still be running on the server.
         # A listing in progress holds os_lock; a change must not start under it.
         if (runner.busy or app.state.os_lock.locked()
