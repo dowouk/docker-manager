@@ -258,3 +258,33 @@ def test_load_status_survives_garbage(store):
 def test_status_json_round_trip():
     s = OsStatus(NOW, "dnf", "Rocky", [Package("a", "1", "2", "r")], [], [], None, "e", "raw")
     assert OsStatus.from_json(s.to_json()) == s
+
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("dnf_rc, standalone_rc, expected", [
+    (1, None, "yes"),
+    (0, None, "no"),
+    (2, 1, "yes"),
+    (2, None, "unknown"),
+])
+def test_dnf_reboot_probe(tmp_path, dnf_rc, standalone_rc, expected):
+    def stub(name, rc):
+        path = tmp_path / name
+        path.write_text(f"#!/bin/sh\nexit {rc}\n")
+        path.chmod(0o755)
+
+    stub("dnf", dnf_rc)
+    if standalone_rc is not None:
+        stub("needs-restarting", standalone_rc)
+    bash = shutil.which("bash")
+    # The stubs come first; the system dirs give bash its basics (no real dnf there).
+    out = subprocess.run(
+        [bash, "-c", osupdates.DNF_REBOOT_PROBE], capture_output=True, text=True,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+    )
+    assert out.stdout.strip() == expected

@@ -126,6 +126,15 @@ DETECT_SCRIPT = (
     "else echo none; fi; cat /etc/os-release 2>/dev/null"
 )
 
+# `dnf needs-restarting -r` exits 1 when a reboot is needed, so only fall back to the
+# standalone tool (older dnf-utils) when dnf itself couldn't answer (exit > 1).
+DNF_REBOOT_PROBE = (
+    "dnf needs-restarting -r >/dev/null 2>&1; r=$?; "
+    "if [ $r -gt 1 ] && command -v needs-restarting >/dev/null 2>&1; then "
+    "needs-restarting -r >/dev/null 2>&1; r=$?; fi; "
+    "case $r in 0) echo no;; 1) echo yes;; *) echo unknown;; esac"
+)
+
 LIST_SCRIPTS: dict[Manager, str] = {
     "apt": (
         "apt-get -q -o DPkg::Lock::Timeout=60 update >/dev/null && "
@@ -137,9 +146,7 @@ LIST_SCRIPTS: dict[Manager, str] = {
         "dnf -q check-update; echo @@rc=$?@@; "
         "echo @@autoremove@@; dnf -q autoremove --assumeno 2>&1; "
         "echo @@oldkernels@@; dnf -q remove --oldinstallonly --assumeno 2>&1; "
-        "echo @@reboot@@; "
-        "(dnf needs-restarting -r || needs-restarting -r) >/dev/null 2>&1; "
-        "case $? in 0) echo no;; 1) echo yes;; *) echo unknown;; esac"
+        "echo @@reboot@@; " + DNF_REBOOT_PROBE
     ),
 }
 
