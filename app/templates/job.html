@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Job {{ job.id }}{% endblock %}
 {% block content %}
-{% set noun = JOB_KIND_LABELS[job.kind] if job.kind in ("restart", "stop", "start", "config") else "Update" %}
+{% set noun = JOB_KIND_LABELS[job.kind] if job.kind in ("restart", "stop", "start", "config", "os_autoremove", "os_oldkernels") else "Update" %}
 <section class="intro">
   <div>
     <h1>{{ JOB_KIND_LABELS.get(job.kind, job.kind) }} – {{ job.target }}</h1>

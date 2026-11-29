@@ -1,15 +1,20 @@
-"""OS update jobs across a dashboard restart."""
+"""OS update jobs across a dashboard restart, and the Server page."""
+import asyncio
 import time
+from datetime import datetime, timezone
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import hostexec
-from app.jobs import JobRunner
-from app.main import create_app
+from app import hostexec, osupdates
+from app.jobs import BUSY_MESSAGE, JobRunner
+from app.main import JOB_KIND_LABELS, create_app
+from app.osupdates import NOT_SUPPORTED, OsStatus, Package
+from app.roles import Role
 from app.store import Store
-from test_routes import StubDocker
+from auth_helpers import CSRF, assert_all_routes_guarded, logged_in_client
+from test_routes import FakeRunner, StubDocker, make_app
 
 REATTACH_FAILED = (
     "The dashboard restarted and couldn't follow the job on the server again – check the server"
@@ -171,17 +176,6 @@ def test_startup_survives_a_failing_reattach(settings, tmp_path, monkeypatch):
 
 
 # --- The Server page ------------------------------------------------------------------
-
-import asyncio  # noqa: E402
-from datetime import datetime, timezone  # noqa: E402
-
-from app import osupdates  # noqa: E402
-from app.jobs import BUSY_MESSAGE  # noqa: E402
-from app.main import JOB_KIND_LABELS  # noqa: E402
-from app.osupdates import NOT_SUPPORTED, OsStatus, Package  # noqa: E402
-from app.roles import Role  # noqa: E402
-from auth_helpers import CSRF, assert_all_routes_guarded, logged_in_client  # noqa: E402
-from test_routes import FakeRunner, make_app  # noqa: E402
 
 CHECKED = datetime(2026, 11, 29, 9, 30, tzinfo=timezone.utc)
 
@@ -469,3 +463,15 @@ def test_os_job_labels():
 
 def test_server_routes_guarded(settings, tmp_path):
     assert_all_routes_guarded(server_app(settings, tmp_path))
+
+
+def test_job_page_names_os_removals(settings, tmp_path):
+    app = server_app(settings, tmp_path)
+    store = app.state.store
+    ids = {kind: store.create_job(kind, "server", "a@example.com") for kind in osupdates.OS_KINDS}
+    for job_id in ids.values():
+        store.finish_job(job_id, "succeeded")
+    with logged_in_client(app, Role.OPERATOR) as c:
+        assert "Autoremove succeeded" in c.get(f"/jobs/{ids['os_autoremove']}").text
+        assert "Remove old kernels succeeded" in c.get(f"/jobs/{ids['os_oldkernels']}").text
+        assert "Update succeeded" in c.get(f"/jobs/{ids['os_upgrade']}").text
