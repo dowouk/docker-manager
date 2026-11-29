@@ -501,6 +501,15 @@ def create_app(
 
         spawn_background(wait_and_notify())
 
+    async def list_os_again(ctx: JobContext, image: str) -> None:
+        """After an OS job: list what is waiting again, so the page isn't stale."""
+        ctx.log("Checking the server for updates again…\n")
+        try:
+            await _refresh_os_locked(app, image)
+        except Exception:  # noqa: BLE001 – the job's own outcome stands
+            log.exception("The OS listing after a job failed")
+            ctx.log("Checking the server again failed – press Check now on the Server page\n")
+
     async def resume_os_jobs() -> None:
         """Follow again an OS job a restart left running; it carried on on the server.
 
@@ -533,7 +542,14 @@ def create_app(
         async def work(ctx: JobContext) -> None:
             try:
                 await follow(ctx)
-            finally:
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                await list_os_again(ctx, image)
+                notify_when_finished(resumed.kind, resumed.target, resumed.user, resumed.id)
+                raise
+            else:
+                await list_os_again(ctx, image)
                 notify_when_finished(resumed.kind, resumed.target, resumed.user, resumed.id)
 
         runner.resume(resumed.id, work)
@@ -1717,7 +1733,9 @@ def create_app(
         if not os_changeable(status) or (status.manager, action) not in osupdates.ACTION_SCRIPTS:
             raise HTTPException(status_code=400, detail="Not supported on this server")
         # A unit from a job the dashboard lost track of may still be running on the server.
-        if runner.busy or app.state.store.running_jobs(osupdates.OS_KINDS):
+        # A listing in progress holds os_lock; a change must not start under it.
+        if (runner.busy or app.state.os_lock.locked()
+                or app.state.store.running_jobs(osupdates.OS_KINDS)):
             return _redirect("/server?msg=busy")
         client = app.state.docker
         try:
@@ -1727,24 +1745,16 @@ def create_app(
             return _redirect("/server?msg=os_no_image")
         change = osupdates.os_job(client, image, status.manager, action)
 
-        async def list_again(ctx: JobContext) -> None:
-            ctx.log("Checking the server for updates again…\n")
-            try:
-                await _refresh_os_locked(app, image)
-            except Exception:  # noqa: BLE001 – the job's own outcome stands
-                log.exception("The OS listing after a job failed")
-                ctx.log("Checking the server again failed – press Check now on the Server page\n")
-
         async def work(ctx: JobContext) -> None:
             try:
                 await change(ctx)
             except asyncio.CancelledError:
                 raise
             except Exception:
-                await list_again(ctx)
+                await list_os_again(ctx, image)
                 raise
             else:
-                await list_again(ctx)
+                await list_os_again(ctx, image)
 
         try:
             job_id = submit_job(action, app.state.settings.server_name, user, work)

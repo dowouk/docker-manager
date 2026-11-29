@@ -94,6 +94,26 @@ def test_startup_reattaches_running_os_job(settings, tmp_path, follow):
     assert len(store.list_jobs()) == 1
 
 
+def test_startup_reattach_lists_again_after_the_job(settings, tmp_path, follow, monkeypatch):
+    refreshed = []
+
+    async def fake_refresh(client, image, store, now):
+        refreshed.append((image, app.state.os_lock.locked()))
+        return None
+
+    monkeypatch.setattr(osupdates, "refresh", fake_refresh)
+    app, store, (job_id,) = build(settings, tmp_path, "os_upgrade")
+    with TestClient(app):
+        job = wait_finished(store, job_id)
+        for _ in range(200):
+            if refreshed:
+                break
+            time.sleep(0.02)
+    assert job.status == "succeeded"
+    assert refreshed == [("sha256:x", True)]
+    assert "Checking the server for updates again" in store.get_job(job_id).log
+
+
 def test_startup_reattach_reports_the_units_failure(settings, tmp_path, monkeypatch):
     async def fake_follow_unit(ctx, client, image, job_id, timeout=3600):
         return 100
@@ -356,6 +376,19 @@ def test_change_refused_while_an_os_job_row_is_running(settings, tmp_path, own):
     app.state.store.create_job("os_autoremove", "server", "admin@example.com")
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
         r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+    assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
+    assert runner.submitted == []
+
+
+def test_change_refused_while_a_listing_is_running(settings, tmp_path, own):
+    runner = FakeRunner()
+    app = server_app(settings, tmp_path, os_status(), runner=runner)
+    with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
+        c.portal.call(app.state.os_lock.acquire)
+        try:
+            r = c.post("/server/os_upgrade", data={"csrf_token": CSRF})
+        finally:
+            c.portal.call(app.state.os_lock.release)
     assert r.status_code == 303 and r.headers["location"] == "/server?msg=busy"
     assert runner.submitted == []
 
