@@ -483,3 +483,47 @@ def test_remove_exited_helpers_never_raises():
     hostexec.remove_exited_helpers(SweepClient(SweepContainers([Stubborn(), kept])))
     assert kept.removed_with is not None  # one failure doesn't stop the rest
     hostexec.remove_exited_helpers(SweepClient(SweepContainers([], fail=True)))
+
+
+async def test_upgrade_job_row_stays_running_while_docker_is_gone_until_shutdown(monkeypatch, tmp_path):
+    """The Critical flow at job level: Docker restarting kills the follower and the dashboard
+    is then stopped. The job must not fail meanwhile, and the row must be left running for
+    start-up to pick up (tested in test_os_routes)."""
+    import contextlib
+
+    from app import osupdates
+    from app.jobs import JobRunner
+    from app.store import Store
+
+    store = Store(str(tmp_path / "t.db"))
+    runner = JobRunner(store)
+    first = BrokenStream([b"Unpacking docker-ce (5:27.4.0)\n"])
+    down = HostExecError("Couldn't start the helper container: Connection refused")
+    followers = [first]
+
+    def start(client, image, script, env=None):
+        if followers:
+            return followers.pop(0)
+        raise down
+
+    def run(*a, **k):
+        raise down
+
+    monkeypatch.setattr("app.hostexec.start_unit", lambda *a, **k: None)
+    monkeypatch.setattr("app.hostexec.start_helper", start)
+    monkeypatch.setattr("app.hostexec.run_on_host", run)
+    monkeypatch.setattr("app.hostexec.RETRY_FIRST", 0.01)
+    monkeypatch.setattr("app.hostexec.RETRY_MAX", 0.01)
+    job_id = runner.submit("os_upgrade", "server", "admin@example.com",
+                           osupdates.os_job(object(), "img", "apt", "os_upgrade"))
+    await asyncio.sleep(0.3)
+    assert store.get_job(job_id).status == "running"
+    assert first.removed
+    task = runner._task
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    job = store.get_job(job_id)
+    assert job.status == "running"
+    assert "Unpacking docker-ce" in job.log
+    assert "Lost the server's log – following it again" in job.log

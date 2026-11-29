@@ -376,6 +376,18 @@ async def test_refresh_dnf_sections_nothing_to_do_are_empty(monkeypatch, store):
     assert status.autoremove == [] and status.old_kernels == []
 
 
+@pytest.mark.parametrize("old", [
+    "Error: No old installonly packages found for removal.\n",
+    "Last metadata expiration check: 0:01:00 ago.\nError: No old installonly packages found for removal.\n",
+])
+async def test_refresh_dnf_no_old_kernels_error_line_is_an_empty_list(monkeypatch, store, old):
+    # dnf4 raises "nothing to remove" as an error; it is still an empty list (Review Focus 2).
+    fake_host(monkeypatch, (0, "dnf\n" + ROCKY), (1, dnf_listing(0, old=old)))
+    status = await refresh(None, "img", store, NOW)
+    assert status.error is None
+    assert status.old_kernels == []
+
+
 async def test_refresh_detect_failure_is_an_error_not_unsupported(monkeypatch, store):
     # Item 10: the detect script failing is not proof the server has no package manager.
     fake_host(monkeypatch, (0, "apt\n" + DEBIAN), (0, apt_listing()))
