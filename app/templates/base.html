@@ -1,4 +1,28 @@
 <!doctype html>
+{#- The menu links, written once for the desktop bar and the phone menu so the two can't drift
+    apart. On a phone the badges are written in words ("2 updates", "1 unused"). -#}
+{% macro nav_links(path, counts, user, phone=false) -%}
+{%- set links = [
+      ("/", "Containers", path == "/"),
+      ("/history", "History", path.startswith("/history") or path.startswith("/jobs")),
+      ("/layout", "Layout", path.startswith("/layout")),
+      ("/images", "Images", path.startswith("/images")),
+      ("/server", "Server", path.startswith("/server")),
+    ] + ([("/users", "Users", path.startswith("/users")),
+          ("/settings", "Settings", path.startswith("/settings"))] if can(user, Role.ADMIN) else []) -%}
+{%- for href, label, current in links %}
+        <a href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{{ label }}
+        {%- if href == "/images" and counts.images -%}
+          {%- set s = "" if counts.images == 1 else "s" -%}
+          {%- if phone %}<span class="menu-count">{{ counts.images }} unused<span class="visually-hidden"> image{{ s }}</span></span>
+          {%- else %}<span class="nav-badge">{{ counts.images }}<span class="visually-hidden"> unused image{{ s }}</span></span>{% endif -%}
+        {%- elif href == "/server" and counts.server -%}
+          {%- set s = "" if counts.server == 1 else "s" -%}
+          {%- if phone %}<span class="menu-count menu-count-update">{{ counts.server }}<span class="visually-hidden"> OS</span> update{{ s }}<span class="visually-hidden"> waiting</span></span>
+          {%- else %}<span class="nav-badge nav-badge-update">{{ counts.server }}<span class="visually-hidden"> OS update{{ s }} waiting</span></span>{% endif -%}
+        {%- endif %}</a>
+{%- endfor %}
+{%- endmacro %}
 {# Light or dark as chosen on the Account page; with no choice the system setting decides. #}
 <html lang="en-GB"{% if user and user.theme in ("light", "dark") %} data-theme="{{ user.theme }}"{% endif %}>
 <head>
@@ -15,6 +39,8 @@
 </head>
 <body>
   {% set path = request.url.path %}
+  {% set counts = nav_counts() %}
+  {% set photo = photo_url(user) %}
   <header class="site-header">
     <div class="header-inner">
       <a href="/" class="brand">
@@ -27,16 +53,7 @@
         </span>
       </a>
       <nav class="site-nav" aria-label="Main">
-        {% set counts = nav_counts() %}
-        <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Containers</a>
-        <a href="/history"{% if path.startswith("/history") or path.startswith("/jobs") %} aria-current="page"{% endif %}>History</a>
-        <a href="/layout"{% if path.startswith("/layout") %} aria-current="page"{% endif %}>Layout</a>
-        <a href="/images"{% if path.startswith("/images") %} aria-current="page"{% endif %}>Images{% if counts.images %}<span class="nav-badge">{{ counts.images }}<span class="visually-hidden"> unused image{{ "" if counts.images == 1 else "s" }}</span></span>{% endif %}</a>
-        <a href="/server"{% if path.startswith("/server") %} aria-current="page"{% endif %}>Server{% if counts.server %}<span class="nav-badge nav-badge-update">{{ counts.server }}<span class="visually-hidden"> OS update{{ "" if counts.server == 1 else "s" }} waiting</span></span>{% endif %}</a>
-        {% if can(user, Role.ADMIN) %}
-        <a href="/users"{% if path.startswith("/users") %} aria-current="page"{% endif %}>Users</a>
-        <a href="/settings"{% if path.startswith("/settings") %} aria-current="page"{% endif %}>Settings</a>
-        {% endif %}
+        {{ nav_links(path, counts, user) }}
       </nav>
       <div class="header-spacer"></div>
       <div class="header-actions">
@@ -60,7 +77,7 @@
           </button>
         </form>
         <details class="account">
-          {% set photo = photo_url(user) %}<summary class="avatar" aria-label="Account: {{ user.name }}">{% if photo %}<img src="{{ photo }}" alt="">{% else %}{{ user_initials(user.name) }}{% endif %}</summary>
+          <summary class="avatar" aria-label="Account: {{ user.name }}">{% if photo %}<img src="{{ photo }}" alt="">{% else %}{{ user_initials(user.name) }}{% endif %}</summary>
           <div class="account-menu">
             <div class="account-name">{{ user.name }}</div>
             <div class="account-email">{{ user.email }}</div>
@@ -69,6 +86,44 @@
               <input type="hidden" name="csrf_token" value="{{ csrf }}">
               <button type="submit" class="button button-quiet button-block">Sign out</button>
             </form>
+          </div>
+        </details>
+        {# Phone menu: below 760px the links, theme and account sit behind this one button. #}
+        {% set waiting = counts.server or counts.images %}
+        <details class="nav-menu">
+          <summary class="nav-menu-button" aria-label="{{ 'Menu – updates waiting' if waiting else 'Menu' }}">
+            <svg class="nav-menu-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+            <svg class="nav-menu-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+            {% if waiting %}<span class="nav-menu-dot" aria-hidden="true"></span>{% endif %}
+          </summary>
+          <div class="nav-menu-backdrop" data-menu-backdrop>
+            <div class="nav-menu-panel">
+              <nav class="nav-menu-links" aria-label="Main">
+                {{ nav_links(path, counts, user, phone=true) }}
+              </nav>
+              <div class="nav-menu-account">
+                <span class="avatar avatar-small" aria-hidden="true">{% if photo %}<img src="{{ photo }}" alt="">{% else %}{{ user_initials(user.name) }}{% endif %}</span>
+                <span class="nav-menu-who">
+                  <span class="account-name">{{ user.name }}</span>
+                  <span class="account-email">{{ user.email }}</span>
+                </span>
+              </div>
+              <form method="post" action="/account/theme" class="nav-menu-theme">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <input type="hidden" name="next" value="{{ path }}">
+                <span class="nav-menu-label" id="nav-menu-theme-label">Theme</span>
+                <span class="segmented" role="group" aria-labelledby="nav-menu-theme-label">
+                  {% for value in ("system", "light", "dark") %}
+                  <button type="submit" name="theme" value="{{ value }}" aria-pressed="{{ 'true' if value == theme else 'false' }}">{{ theme_labels[value] }}</button>
+                  {% endfor %}
+                </span>
+              </form>
+              <a href="/account" class="nav-menu-row">Account</a>
+              <form method="post" action="/auth/logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <button type="submit" class="nav-menu-row nav-menu-quiet">Sign out</button>
+              </form>
+            </div>
           </div>
         </details>
       </div>

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The Server page leads with whether anything needs doing, shows live CPU, memory and disks in one strip, and lists each job – updates, autoremove, old kernels, reboot – in one place.
 - The homepage shows waiting OS updates, a reboot or packages to remove in Needs attention, and the menu shows how many OS updates and unused images are waiting.
+- On a phone, the menu sits behind one button, so pages start near the top of the screen.
 
 ### Fixed
 
