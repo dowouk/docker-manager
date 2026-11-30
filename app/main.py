@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import dataclasses
 import functools
+import hashlib
 import logging
 import os
 import re
@@ -86,6 +87,22 @@ from app.updaters import (
 
 log = logging.getLogger(__name__)
 _HERE = os.path.dirname(__file__)
+
+
+@functools.lru_cache(maxsize=64)
+def _file_hash(path: str, mtime_ns: int) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:12]
+
+
+def static_url(name: str, directory: str | None = None) -> str:
+    """/static/<name>?v=<content hash>: a new release gets a new URL, so browsers never keep an old copy.
+
+    Hashing the content rather than using the version also covers images built from main between releases.
+    The hash is cached per file and modified time, so a page render costs one stat, not a read.
+    """
+    path = os.path.join(directory or os.path.join(_HERE, "static"), name)
+    return f"/static/{name}?v={_file_hash(path, os.stat(path).st_mtime_ns)}"
 _END = "__END__:"
 CHANGE_KINDS = {"settings": "Settings", "signin": "Sign-in", "account": "Account",
                 "users": "Users", "config": "Config files"}
@@ -622,6 +639,7 @@ def create_app(
     env.globals.update(
         server_name=app.state.settings.server_name,
         app_version=__version__,
+        static_url=static_url,
         current_year=lambda: datetime.now(ZoneInfo(app.state.settings.tz)).year,
         STATUS_LABELS=STATUS_LABELS,
         JOB_STATUS_LABELS=JOB_STATUS_LABELS,

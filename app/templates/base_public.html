@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <title>{% block title %}Sign in{% endblock %} – {{ server_name }}</title>
   <link rel="preload" href="/static/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
   <link rel="icon" href="/static/favicon.ico" sizes="16x16 32x32">
   <link rel="icon" href="/static/icon-512.png" type="image/png" sizes="512x512">
 </head>
