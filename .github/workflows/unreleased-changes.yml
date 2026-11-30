@@ -4,9 +4,11 @@
 # which tags v<version> when someone bumps the version; nothing releases
 # automatically, so merged work can sit on main unreleased. This workflow keeps
 # one issue listing what has merged since the last v* tag, split into changes
-# that need a release and changes that do not (Dependabot's Actions and
-# development-dependency updates, and anything that only touches .github/).
-# Security fixes sort first and majors are marked. The body is rewritten each
+# that need a release and changes that do not: Dependabot's Actions and
+# development-dependency updates, changes that only touch dev tooling (.github/,
+# tests/, linter and test config, the dev side of composer.json and
+# composer.lock), and PRs labelled `no-release`. Security fixes sort first,
+# ahead of every exemption, and majors are marked. The body is rewritten each
 # week, and the issue closes itself once nothing needs a release.
 #
 # A repo with no .github/workflows/release.yml, or no v* tag yet, is skipped.
@@ -58,7 +60,9 @@ jobs:
       # the union across its commits) or, for a commit with no PR, one direct
       # item. The sync commits from dowouk/.github are dropped. No fallback: a
       # failed listing must fail the job, as an empty list would wrongly close
-      # the issue.
+      # the issue. runtime_files is files less any composer.json or
+      # composer.lock whose change was dev-only; a new or unreadable file
+      # always counts as runtime.
       - name: List changes since the release
         if: steps.release.outputs.tag != ''
         shell: bash
@@ -67,6 +71,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.release.outputs.tag }}
         run: |
+          # True when commit $1 changed only the dev side of composer file $2.
+          composer_dev_only() {
+            local filter before after
+            case "$2" in
+              composer.lock) filter='{packages, platform}' ;;
+              composer.json) filter='del(."require-dev", ."autoload-dev", .scripts, ."scripts-descriptions")' ;;
+              *) return 1 ;;
+            esac
+            before=$(git show "$1^:$2" 2> /dev/null | jq -S "$filter" 2> /dev/null) || return 1
+            after=$(git show "$1:$2" 2> /dev/null | jq -S "$filter" 2> /dev/null) || return 1
+            [[ -n "$before" && "$before" == "$after" ]]
+          }
+
           items="$RUNNER_TEMP/items.ndjson"
           : > "$items"
           seen=" "
@@ -74,6 +91,9 @@ jobs:
           while IFS=$'\t' read -r sha date headline; do
             [[ "$headline" == "[DOWO] GitHub Standards"* ]] && continue
             files=$(git show --name-only --format= "$sha" | jq -R . | jq -sc .)
+            runtime_files=$(git show --name-only --format= "$sha" | while IFS= read -r f; do
+              composer_dev_only "$sha" "$f" || printf '%s\n' "$f"
+            done | jq -R . | jq -sc .)
             pr=$(gh api "repos/$GH_REPO/commits/$sha/pulls" --jq '
               [.[] | select(.merged_at != null)] | .[0] // empty | {
                 kind: "pr", number, title, url: .html_url, author: .user.login,
@@ -82,8 +102,8 @@ jobs:
             if [[ -z "$pr" ]]; then
               jq -nc --arg sha "$sha" --arg headline "$headline" --arg date "$date" \
                 --arg url "${GITHUB_SERVER_URL:-https://github.com}/$GH_REPO/commit/$sha" \
-                --argjson files "$files" \
-                '{kind: "commit", sha: $sha, headline: $headline, url: $url, date: $date, files: $files}' >> "$items"
+                --argjson files "$files" --argjson runtime_files "$runtime_files" \
+                '{kind: "commit", sha: $sha, headline: $headline, url: $url, date: $date, files: $files, runtime_files: $runtime_files}' >> "$items"
               continue
             fi
             number=$(jq -r .number <<< "$pr")
@@ -93,13 +113,17 @@ jobs:
               messages=$(gh api "repos/$GH_REPO/pulls/$number/commits" --paginate \
                 --jq '[.[].commit.message]' | jq -s 'add // []')
             fi
-            jq -c --argjson files "$files" --argjson messages "$messages" \
-              '. + {files: $files, commit_messages: $messages}' <<< "$pr" >> "$items"
+            jq -c --argjson files "$files" --argjson runtime_files "$runtime_files" --argjson messages "$messages" \
+              '. + {files: $files, runtime_files: $runtime_files, commit_messages: $messages}' <<< "$pr" >> "$items"
           done < "$RUNNER_TEMP/commits.tsv"
 
           jq -s '
             ([.[] | select(.kind == "pr")] | group_by(.number) | map(
-              .[0] + {files: (map(.files) | add | unique), commit_messages: (map(.commit_messages) | add)}
+              .[0] + {
+                files: (map(.files) | add | unique),
+                runtime_files: (map(.runtime_files) | add | unique),
+                commit_messages: (map(.commit_messages) | add)
+              }
             )) + [.[] | select(.kind == "commit")]
           ' "$items" > "$RUNNER_TEMP/changes.json"
 
@@ -154,6 +178,12 @@ jobs:
               else datetime.now(timezone.utc)
           )
           NO_RELEASE_GROUPS = {"actions", "composer-development", "pip-development"}
+          # Files that never reach a site: CI, tests, and linter and test config.
+          DEV_FILE = re.compile(
+              r"(\.github/|tests/).*"
+              r"|\.?phpcs\.xml(\.dist)?|phpunit\.xml(\.dist)?|phpstan\.neon(\.dist)?"
+              r"|\.editorconfig|\.gitignore"
+          )
 
           def read(name):
               try:
@@ -189,9 +219,12 @@ jobs:
                   "types": re.findall(r"update-type: (\S+)", messages),
               }
 
-          def only_github(item):
+          def dev_only(item):
+              # runtime_files leaves out composer.json and composer.lock when
+              # only their dev side changed.
               files = item.get("files") or []
-              return bool(files) and all(f.startswith(".github/") for f in files)
+              runtime = item.get("runtime_files", files)
+              return bool(files) and all(DEV_FILE.fullmatch(f) for f in runtime)
 
           def needs_release(item, meta):
               branch = item.get("branch") or ""
@@ -206,7 +239,9 @@ jobs:
                           and branch.startswith(("dependabot/composer/", "dependabot/pip/")) \
                           and "direct:development" in meta["dep_types"]:
                       return False
-              return not only_github(item)
+              if "no-release" in (item.get("labels") or []):
+                  return False
+              return not dev_only(item)
 
           needs, no_need = [], []
           for item in changes:
@@ -221,7 +256,7 @@ jobs:
                   secure = "security" in labels or bool(meta["deps"] & alerts)
               else:
                   meta = {"types": []}
-                  release_needed = not only_github(item)
+                  release_needed = not dev_only(item)
                   headline = item["headline"].replace("`", "")
                   line = f"- `{item['sha'][:7]}` `{headline}`"
                   when = item["date"]
