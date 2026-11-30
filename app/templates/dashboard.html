@@ -7,7 +7,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <button type="submit" class="button button-accent">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
-    Check now
+    <span class="button-label">Check now</span>
   </button>
 </form>
 {% endif %}
@@ -124,7 +124,8 @@ data-name="{{ name | lower }}" data-image="{{ image | lower }}" data-project="{{
     {% if overview %}
     <p class="lede">
       {{ overview.total }} container{{ "s" if overview.total != 1 }} across {{ overview.stacks }} stack{{ "s" if overview.stacks != 1 }}
-      · {% if overview.attention %}{{ overview.attention }} need{{ "s" if overview.attention == 1 }} your attention{% else %}everything is up to date{% endif %}
+      {% set need = attention | length + server_rows | length %}
+      · {% if need %}{{ need }} need{{ "s" if need == 1 }} your attention{% else %}everything is up to date{% endif %}
     </p>
     {% endif %}
     <p class="last-checked">
@@ -146,23 +147,39 @@ data-name="{{ name | lower }}" data-image="{{ image | lower }}" data-project="{{
         {% if not overview.total %}<span class="seg seg-empty" style="flex: 1"></span>{% endif %}
       </div>
     </div>
-    <div class="stat">
-      <div class="stat-label"><span class="dot dot-current" aria-hidden="true"></span>Up to date</div>
-      <div class="stat-number">{{ overview.current }}</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label"><span class="dot dot-update" aria-hidden="true"></span>Updates available</div>
+    <div class="stat stat-updates">
+      <div class="stat-label"><span class="dot dot-update" aria-hidden="true"></span>Container updates</div>
       <div class="stat-figure"><span class="stat-number">{{ overview.updates }}</span><span class="stat-unit">{{ overview.majors }} major</span></div>
+      <div class="stat-meta">{% set n_errors = "%d error%s" % (overview.errors, "" if overview.errors == 1 else "s") %}{% if overview.errors %}<strong class="stat-number-error">{{ n_errors }}</strong>{% else %}{{ n_errors }}{% endif %} · {{ skipped | length }} skipped</div>
     </div>
-    <div class="stat">
-      <div class="stat-label"><span class="dot dot-error" aria-hidden="true"></span>Check errors</div>
-      <div class="stat-number{% if overview.errors %} stat-number-error{% endif %}">{{ overview.errors }}</div>
-    </div>
+    {% set glance_parts = (["Memory %d%%" % server_glance.memory] if server_glance.memory is not none else [])
+         + (["Disk / %d%%" % server_glance.disk] if server_glance.disk is not none else [])
+         + (["reboot needed"] if server_glance.reboot else []) %}
+    <a class="stat stat-link stat-server" href="/server">
+      <div class="stat-label"><span class="dot dot-{{ 'update' if os_verdict.state == 'updates' else ('error' if os_verdict.state == 'error' else 'muted') }}" aria-hidden="true"></span>Server</div>
+      {% if os_verdict.state in ("updates", "reboot", "current") %}
+      <div class="stat-figure"><span class="stat-number">{{ os_status.updates | length }}</span><span class="stat-unit">OS updates</span></div>
+      {% else %}
+      <div class="stat-figure"><span class="stat-number">–</span><span class="stat-unit">{{ {"unchecked": "Not checked yet", "unsupported": "Not supported", "error": "Check failed"}[os_verdict.state] }}</span></div>
+      {% endif %}
+      {% if glance_parts %}<div class="stat-meta">{{ glance_parts | join(" · ") }}</div>{% endif %}
+    </a>
+    <a class="stat stat-link stat-images" href="/images">
+      <div class="stat-label"><span class="dot dot-muted" aria-hidden="true"></span>Unused images</div>
+      {% set unused = result.unused_images if result else none %}
+      {% if unused %}
+      {% set size_number, size_unit = (unused.size | human_size).split(" ", 1) %}
+      <div class="stat-figure"><span class="stat-number">{{ size_number }}</span><span class="stat-unit">{{ size_unit }} to free</span></div>
+      <div class="stat-meta">{{ unused.count }} image{{ "s" if unused.count != 1 }}</div>
+      {% else %}
+      <div class="stat-figure"><span class="stat-number">–</span></div>
+      {% endif %}
+    </a>
   </div>
   {% endif %}
 </section>
 
-{% if attention %}
+{% if attention or server_rows %}
 <section class="block" aria-labelledby="attention-heading">
   <h2 id="attention-heading">Needs attention</h2>
   <div class="attention">
@@ -182,8 +199,25 @@ data-name="{{ name | lower }}" data-image="{{ image | lower }}" data-project="{{
       </div>
     </article>
     {% endfor %}
+    {# Server rows: their own branch, with no filter data, so the chips and counts ignore them. #}
+    {% for row in server_rows %}
+    <article class="card attention-card attention-server">
+      <div class="card-head">
+        <span class="pill {{ 'pill-error' if row.state == 'os-error' else 'pill-update' }}">{{ row.badge }}</span>
+      </div>
+      <div>
+        <h3 class="card-title">{{ row.name }}</h3>
+        <p class="card-text">{{ row.text }}</p>
+      </div>
+      <div class="card-actions">
+        <a class="button {{ 'button-update' if row.badge == 'OS updates' else 'button-quiet' }}" href="/server">Review on Server</a>
+      </div>
+    </article>
+    {% endfor %}
   </div>
 </section>
+{% elif result %}
+<p class="notice">Nothing needs you right now.</p>
 {% endif %}
 
 {% if rows or (result and result.mailcow) %}

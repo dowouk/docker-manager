@@ -56,18 +56,20 @@
     });
   }
 
-  // Close the account menu on Escape or a click elsewhere.
-  function initAccountMenu() {
-    var menu = document.querySelector("details.account");
-    if (!menu) return;
-    document.addEventListener("click", function (event) {
-      if (menu.open && !menu.contains(event.target)) menu.open = false;
-    });
-    menu.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && menu.open) {
-        menu.open = false;
-        menu.querySelector("summary").focus();
-      }
+  // Close the account menu and the phone menu on Escape (focus back to the button) or a
+  // click elsewhere – on the phone menu that includes its dimmed backdrop.
+  function initMenus() {
+    document.querySelectorAll("details.account, details.nav-menu").forEach(function (menu) {
+      var backdrop = menu.querySelector("[data-menu-backdrop]");
+      document.addEventListener("click", function (event) {
+        if (menu.open && (!menu.contains(event.target) || event.target === backdrop)) menu.open = false;
+      });
+      menu.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && menu.open) {
+          menu.open = false;
+          menu.querySelector("summary").focus();
+        }
+      });
     });
   }
 
@@ -494,7 +496,7 @@
     initPresets();
     initAwaitRestart();
     initCopy();
-    initAccountMenu();
+    initMenus();
     initFilter();
     initPreview();
     initConfirm();

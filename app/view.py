@@ -18,6 +18,7 @@ from datetime import datetime
 from app.checker import CheckResult, ContainerStatus, MailcowStatus, Status
 from app.imageref import parse_image_ref
 from app.images import human_size, plural
+from app.osupdates import NOT_SUPPORTED, OsStatus, Package
 from app.prefetch import State
 
 BUILD_UPDATE = (Status.NEWER_BUILD, Status.PULLED_NOT_RECREATED)
@@ -312,3 +313,79 @@ def greeting(now: datetime) -> str:
     if now.hour < 18:
         return "Good afternoon"
     return "Good evening"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The Server page banner: one state and its headline."""
+    state: str  # "unchecked" | "unsupported" | "error" | "reboot" | "updates" | "current"
+    headline: str
+
+
+def _unsupported(status: OsStatus) -> bool:
+    return status.error == NOT_SUPPORTED
+
+
+def server_verdict(status: OsStatus | None) -> Verdict:
+    if status is None:
+        return Verdict("unchecked", "Not checked yet")
+    if _unsupported(status):
+        return Verdict("unsupported", "Not supported on this server")
+    if status.error:
+        return Verdict("error", "Couldn't check the server")
+    if status.updates:
+        # Updates win over a pending reboot; the Reboot counter still shows the reboot.
+        return Verdict("updates", f"{plural(len(status.updates), 'update')} waiting")
+    if status.reboot_needed:
+        return Verdict("reboot", "Reboot needed")
+    return Verdict("current", "Server is up to date")
+
+
+def _package_names(packages) -> str:
+    names = [p.name for p in packages]
+    text = ", ".join(names[:3])
+    return f"{text} and {len(names) - 3} more" if len(names) > 3 else text
+
+
+def server_attention(status: OsStatus | None) -> list[Attention]:
+    """Server rows for the homepage "Needs attention" list. They use their own states ("os",
+    "os-error") so the template never mistakes them for Mailcow or unused-images cards."""
+    if status is None or _unsupported(status):
+        return []
+    if status.error:
+        # The lists may be stale after a failed check, so show only the failure.
+        return [Attention("os-error", "Server", "", "Couldn't check the server", status.error)]
+    rows: list[Attention] = []
+    if status.updates:
+        rows.append(Attention("os", "OS updates", "", f"{plural(len(status.updates), 'OS update')} waiting",
+                              _package_names(status.updates)))
+    if status.reboot_needed:
+        rows.append(Attention("os", "Reboot", "", "Reboot needed", "Restart the server to finish updating."))
+    if status.autoremove:
+        rows.append(Attention("os", "Autoremove", "", f"{plural(len(status.autoremove), 'package')} to autoremove",
+                              _package_names(status.autoremove)))
+    if status.manager == "dnf" and status.old_kernels:
+        rows.append(Attention("os", "Old kernels", "", f"{plural(len(status.old_kernels), 'old kernel')} to remove",
+                              _package_names(status.old_kernels)))
+    return rows
+
+
+def nav_counts(status: OsStatus | None, result: CheckResult | None) -> dict[str, int]:
+    """Menu badge numbers; 0 means the badge is hidden."""
+    server = 0
+    if status is not None and not status.error:
+        server = len(status.updates)
+    unused = getattr(result, "unused_images", None) if result is not None else None
+    return {"server": server, "images": unused.count if unused else 0}
+
+
+_DOCKER_PACKAGES = ("docker-ce", "docker-ce-cli", "containerd.io", "docker.io", "containerd", "runc")
+
+
+def package_tags(pkg: Package, manager: str | None) -> list[str]:
+    tags = []
+    if pkg.name in _DOCKER_PACKAGES or pkg.name.startswith("moby-"):
+        tags.append("restarts Docker")
+    if manager == "apt" and pkg.repo and "-security" in pkg.repo:
+        tags.append("security")
+    return tags

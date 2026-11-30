@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import docker.errors
@@ -176,7 +177,7 @@ def test_dashboard_rows_by_urgency_with_badges(client_for, seeded):
     assert "4 need your attention" not in html and "5 need your attention" in html
     assert html.count('class="card attention-card"') == 5
     assert "Newer build available" in html
-    assert "Up to date" in html
+    assert "1 major" in _summary(html) and "0 errors · 0 skipped" in _summary(html)
     assert "Major version – may need a data migration. Update by hand." in html
     assert "0123456789ab" in html  # 12-char short digest
     assert "0123456789abc" not in html
@@ -1494,3 +1495,241 @@ def test_dashboard_has_no_unused_images_card_when_off_or_under(client_for, warn)
     app.state.settings.unused_images_warn_gb = warn
     assert "could be freed" not in c.get("/").text
 
+
+
+# ---- Homepage summary cards and server attention rows ------------------------------------
+
+OS_CHECKED = datetime(2026, 11, 29, 9, 30, tzinfo=timezone.utc)
+
+
+def os_status(manager="dnf", **kw):
+    from app.osupdates import OsStatus, Package
+    fields = dict(
+        checked_at=OS_CHECKED, manager=manager, os_name="Rocky Linux 9.5",
+        updates=[Package("openssl-libs", "3.0.7-27.el9", "3.0.7-29.el9", "baseos"),
+                 Package("docker-ce", "27.3.1", "27.4.0", "docker-ce-stable")],
+        autoremove=[Package("libfoo-old", "1.2", None, None)],
+        old_kernels=[Package("kernel-core", "5.14.0-427.el9", None, None)] if manager == "dnf" else [],
+        reboot_needed=False,
+    )
+    fields.update(kw)
+    return OsStatus(**fields)
+
+
+def _summary(html: str) -> str:
+    """Just the summary cards – the menu also links to /server and /images."""
+    start = html.index('<div class="stats">')
+    return html[start:html.index("</section>", start)]
+
+
+def _attention(html: str) -> str:
+    start = html.index('<section class="block" aria-labelledby="attention-heading">')
+    return html[start:html.index("</section>", start)]
+
+
+@pytest.fixture
+def no_proc(monkeypatch):
+    """No /proc to read, as on a Mac – CI has one, so the tests never depend on it."""
+    from app import serverstats
+
+    def fail(proc="/proc"):
+        raise FileNotFoundError(proc)
+    monkeypatch.setattr(serverstats, "read_memory", fail)
+
+
+def _with_status(app, status):
+    app.state.store.set_meta("os_status", status.to_json())
+
+
+def test_dashboard_summary_cards(client_for, seeded, no_proc):
+    c, _ = client_for(result=seeded)
+    html = c.get("/").text
+    summary = _summary(html)
+    assert "Fleet health" in summary
+    assert "stat-updates" in summary and "Container updates" in summary
+    assert "0 errors · 0 skipped" in summary
+    assert 'class="stat stat-link stat-server" href="/server"' in summary
+    assert "Not checked yet" in summary
+    assert 'class="stat stat-link stat-images" href="/images"' in summary
+    assert "Unused images" in summary
+    # the old cards are gone
+    assert "Check errors" not in html and "Updates available" not in html
+    assert ">Up to date<" not in summary
+
+
+def test_dashboard_check_errors_stay_red(client_for, tmp_path, no_proc):
+    broken = info(tmp_path, "broken")
+    result = CheckResult(CHECKED_AT, [status(broken, Status.ERROR, message="boom")])
+    c, _ = client_for(result=result)
+    summary = _summary(c.get("/").text)
+    assert '<strong class="stat-number-error">1 error</strong> · 0 skipped' in summary
+
+
+def test_dashboard_counts_active_skips(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    app.state.skips.skip(seeded.containers[0].container.name, "build", "sha256:x", "admin@example.com")
+    assert "0 errors · 1 skipped" in _summary(c.get("/").text)
+
+
+def test_dashboard_server_card_shows_updates_memory_disk_and_reboot(client_for, seeded, monkeypatch):
+    from app import serverstats
+    monkeypatch.setattr(serverstats, "read_memory", lambda proc="/proc": {"percent": 41.6})
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status(reboot_needed=True))
+    app.state.disk_cache.disks = [{"mount": "/boot", "size": 1, "used": 1, "percent": 50.0},
+                                  {"mount": "/", "size": 1, "used": 1, "percent": 63.2}]
+    app.state.disk_cache.fetched = datetime.now(timezone.utc)
+    summary = _summary(c.get("/").text)
+    server = summary[summary.index("stat-server"):summary.index("stat-images")]
+    assert '<span class="stat-number">2</span>' in server and "OS updates" in server
+    assert "Memory 42% · Disk / 63% · reboot needed" in server
+
+
+def test_dashboard_server_card_leaves_out_what_it_cannot_read(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    calls = []
+
+    async def refresh(*a, **k):
+        calls.append(a)
+    app.state.disk_cache.refresh = refresh
+    summary = _summary(c.get("/").text)
+    server = summary[summary.index("stat-server"):summary.index("stat-images")]
+    assert "OS updates" in server
+    assert "Memory" not in server and "Disk" not in server and "reboot" not in server
+    for _ in range(50):
+        if calls:
+            break
+        time.sleep(0.02)
+    assert len(calls) == 1  # nothing read yet: one background read, never awaited by the page
+
+
+def _disk_cache_read(app, minutes_ago):
+    app.state.disk_cache.disks = [{"mount": "/", "size": 1, "used": 1, "percent": 63.2}]
+    app.state.disk_cache.fetched = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+
+
+def _server_card(c):
+    summary = _summary(c.get("/").text)
+    return summary[summary.index("stat-server"):summary.index("stat-images")]
+
+
+def test_dashboard_server_card_hides_a_disk_reading_that_is_old(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    _disk_cache_read(app, 60)
+
+    async def refresh(*a, **k):
+        return None
+    app.state.disk_cache.refresh = refresh
+    assert "Disk /" not in _server_card(c)
+
+
+def test_dashboard_server_card_shows_a_recent_disk_reading(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    _disk_cache_read(app, 5)
+    assert "Disk / 63%" in _server_card(c)
+
+
+def test_dashboard_starts_one_background_disk_read_when_stale(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    _disk_cache_read(app, 60)
+    calls = []
+
+    async def refresh(*a, **k):
+        calls.append(a)
+    app.state.disk_cache.refresh = refresh
+    c.get("/")
+    for _ in range(50):
+        if calls:
+            break
+        time.sleep(0.02)
+    assert len(calls) == 1
+
+
+def test_dashboard_server_rows_link_to_server(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    html = c.get("/").text
+    attention = _attention(html)
+    # updates, autoremove and old kernels, after the container cards
+    assert attention.count('class="card attention-card attention-server"') == 3
+    assert attention.count('<a class="button button-update" href="/server">Review on Server</a>') == 1
+    assert attention.count('<a class="button button-quiet" href="/server">Review on Server</a>') == 2
+    assert "2 OS updates waiting" in attention and "1 package to autoremove" in attention
+    assert attention.index("attention-server") > attention.rindex('class="card attention-card"')
+    # the container cards are unchanged, and the server rows carry no filter data
+    assert html.count('class="card attention-card"') == 5
+    assert 'attention-server" data-' not in html
+    assert "8 need your attention" in html
+
+
+def test_dashboard_has_no_server_rows_without_a_status(client_for, seeded, no_proc):
+    c, _ = client_for(result=seeded)
+    html = c.get("/").text
+    assert "attention-server" not in html and "Review on Server" not in html
+    assert "5 need your attention" in html
+
+
+def test_dashboard_has_no_server_row_when_not_supported(client_for, seeded, no_proc):
+    from app.osupdates import NOT_SUPPORTED
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status(manager=None, updates=[], autoremove=[], old_kernels=[],
+                                reboot_needed=None, error=NOT_SUPPORTED))
+    html = c.get("/").text
+    assert "attention-server" not in html
+    assert "Not supported" in _summary(html)
+
+
+def test_dashboard_failed_server_check_is_one_row(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status(error="dnf exited 1", reboot_needed=True))
+    html = c.get("/").text
+    attention = _attention(html)
+    assert attention.count("attention-server") == 1
+    assert "Couldn&#39;t check the server</h3>" in attention and "pill pill-error" in attention
+    summary = _summary(html)
+    server = summary[summary.index("stat-server"):summary.index("stat-images")]
+    assert "Check failed" in server and "OS updates" not in server and "reboot" not in server
+    assert "6 need your attention" in html
+
+
+def test_dashboard_all_clear_says_nothing_needs_you(client_for, no_proc):
+    c, _ = client_for(result=CheckResult(CHECKED_AT, []))
+    html = c.get("/").text
+    assert "everything is up to date" in html
+    assert "Nothing needs you right now." in html
+    assert "Needs attention" not in html
+
+
+def test_dashboard_server_rows_alone_show_the_section(client_for, no_proc):
+    c, app = client_for(result=CheckResult(CHECKED_AT, []))
+    _with_status(app, os_status())
+    html = c.get("/").text
+    assert "Needs attention" in html and "3 need your attention" in html
+    assert "everything is up to date" not in html and "Nothing needs you" not in html
+
+
+def test_dashboard_lede_counts_the_unused_images_card(client_for, no_proc):
+    c, app = client_for(result=_result_with_unused())
+    app.state.settings.unused_images_warn_gb = 5
+    html = c.get("/").text
+    assert "Needs attention" in html
+    assert "1 needs your attention" in html and "everything is up to date" not in html
+
+
+def test_dashboard_unused_images_card(client_for, no_proc):
+    c, _ = client_for(result=_result_with_unused())
+    summary = _summary(c.get("/").text)
+    images = summary[summary.index("stat-images"):]
+    assert '<span class="stat-number">6.4</span><span class="stat-unit">GB to free</span>' in images
+    assert "9 images" in images
+
+
+def test_dashboard_unused_images_card_without_a_scan(client_for, seeded, no_proc):
+    c, _ = client_for(result=seeded)
+    summary = _summary(c.get("/").text)
+    images = summary[summary.index("stat-images"):]
+    assert '<span class="stat-number">–</span>' in images and "to free" not in images

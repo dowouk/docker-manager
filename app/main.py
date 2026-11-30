@@ -10,7 +10,7 @@ import re
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import docker
@@ -103,9 +103,12 @@ def static_url(name: str, directory: str | None = None) -> str:
     """
     path = os.path.join(directory or os.path.join(_HERE, "static"), name)
     return f"/static/{name}?v={_file_hash(path, os.stat(path).st_mtime_ns)}"
+
+
 _END = "__END__:"
 CHANGE_KINDS = {"settings": "Settings", "signin": "Sign-in", "account": "Account",
                 "users": "Users", "config": "Config files"}
+GLANCE_DISK_MAX_AGE = timedelta(minutes=10)  # older disk readings stay off the homepage
 STREAM_RECHECK = 5.0  # seconds between access re-checks on an idle job-log stream
 
 # Flash messages: only these fixed strings are ever shown (no reflected text).
@@ -636,7 +639,17 @@ def create_app(
         return Markup(str(escape(text)).replace("/", "/<wbr>").replace(":", ":<wbr>"))
 
     env.filters["breakable"] = breakable
+
+    def nav_counts() -> dict[str, int]:
+        """Menu badge numbers from what is already stored; never runs a check, and any failure hides them."""
+        try:
+            return view.nav_counts(osupdates.load_status(app.state.store), _latest(app))
+        except Exception:
+            log.warning("Couldn't work out the menu badges", exc_info=True)
+            return {"server": 0, "images": 0}
+
     env.globals.update(
+        nav_counts=nav_counts,
         server_name=app.state.settings.server_name,
         app_version=__version__,
         static_url=static_url,
@@ -722,6 +735,30 @@ def create_app(
             return _redirect("/?msg=busy")
         return _redirect(f"/jobs/{job_id}")
 
+    def server_glance(status: osupdates.OsStatus | None) -> dict:
+        """Memory and root disk % for the homepage's Server card, from what can be read at once:
+        /proc and the disks cache. Never refreshes the disks or samples the CPU; a part that
+        can't be read is None."""
+        glance: dict = {"memory": None, "disk": None,
+                        "reboot": bool(status is not None and not status.error and status.reboot_needed)}
+        try:
+            glance["memory"] = round(serverstats.read_memory()["percent"])
+        except Exception:  # noqa: BLE001 – no /proc (or an odd one): leave it out
+            pass
+        try:
+            cache = app.state.disk_cache
+            now = datetime.now(timezone.utc)
+            if cache.stale(now) and not cache.refreshing:
+                spawn_background(cache.refresh(app.state.docker))  # for the next visit; never awaited
+            disks, fetched = cache.get(now)
+            if fetched is not None and now - fetched <= GLANCE_DISK_MAX_AGE:
+                root = next((d for d in disks or [] if d["mount"] == "/"), None)
+                if root is not None:
+                    glance["disk"] = round(root["percent"])
+        except Exception:  # noqa: BLE001
+            pass
+        return glance
+
     @app.get("/", response_class=HTMLResponse)
     async def dashboard(request: Request, msg: str = "", user: User = Depends(require_role(Role.VIEWER))):
         pending = app.state.restart_check
@@ -748,6 +785,7 @@ def create_app(
         now = datetime.now(timezone.utc)
         prefetch_notes = {cs.container.id: n for cs in (shown.containers if shown else [])
                           if (n := view.prefetch_note(cs, state_for, now))}
+        os_status = osupdates.load_status(app.state.store)
         return render(
             request, "dashboard.html", user,
             result=shown,
@@ -760,6 +798,10 @@ def create_app(
             rows=view.by_urgency(shown) if shown else [],
             overview=view.overview(shown) if shown else None,
             attention=view.attention(shown, app.state.settings.unused_images_warn_gb) if shown else [],
+            os_status=os_status,
+            os_verdict=view.server_verdict(os_status),
+            server_rows=view.server_attention(os_status),
+            server_glance=server_glance(os_status),
             greeting=view.greeting(datetime.now(ZoneInfo(app.state.settings.tz))),
             first_name=view.first_name(user.name),
             flash=FLASH.get(msg),
@@ -1721,6 +1763,8 @@ def create_app(
         return render(
             request, "server.html", user,
             status=status,
+            verdict=view.server_verdict(status),
+            package_tags=view.package_tags,
             stats=await server_stats(status),
             uptime_text=serverstats.uptime_text,
             can_check=user.role >= Role.OPERATOR,
