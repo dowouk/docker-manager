@@ -379,7 +379,7 @@ def nav_counts(status: OsStatus | None, result: CheckResult | None) -> dict[str,
     return {"server": server, "images": unused.count if unused else 0}
 
 
-_DOCKER_PACKAGES = ("docker-ce", "docker-ce-cli", "containerd.io")
+_DOCKER_PACKAGES = ("docker-ce", "docker-ce-cli", "containerd.io", "docker.io", "containerd", "runc")
 
 
 def package_tags(pkg: Package, manager: str | None) -> list[str]:

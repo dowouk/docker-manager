@@ -138,7 +138,8 @@ def test_nav_counts_error_status_hides_server():
 # package_tags
 
 def test_package_tags_docker():
-    for name in ("docker-ce", "docker-ce-cli", "containerd.io", "moby-engine"):
+    for name in ("docker-ce", "docker-ce-cli", "containerd.io", "moby-engine",
+                 "docker.io", "containerd", "runc"):
         assert package_tags(pkg(name), "apt") == ["restarts Docker"]
 
 

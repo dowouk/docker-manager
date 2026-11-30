@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The homepage shows the server's disk figure only when it was read in the last ten minutes, and reads it again in the background when it is older.
+- The Server page says when its lists are from the last successful check, and no longer points Viewers to a Check now button they don't have.
+- Docker's distro packages (docker.io, containerd, runc) are tagged as restarting Docker.
 - The homepage summary line counts every card in Needs attention, including unused images.
 - The All containers table no longer runs off the screen on a phone when a row has several buttons.
 - After an update, pages no longer show with the previous release's styles until the browser is refreshed.

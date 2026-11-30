@@ -10,7 +10,7 @@ import re
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import docker
@@ -103,9 +103,12 @@ def static_url(name: str, directory: str | None = None) -> str:
     """
     path = os.path.join(directory or os.path.join(_HERE, "static"), name)
     return f"/static/{name}?v={_file_hash(path, os.stat(path).st_mtime_ns)}"
+
+
 _END = "__END__:"
 CHANGE_KINDS = {"settings": "Settings", "signin": "Sign-in", "account": "Account",
                 "users": "Users", "config": "Config files"}
+GLANCE_DISK_MAX_AGE = timedelta(minutes=10)  # older disk readings stay off the homepage
 STREAM_RECHECK = 5.0  # seconds between access re-checks on an idle job-log stream
 
 # Flash messages: only these fixed strings are ever shown (no reflected text).
@@ -636,6 +639,7 @@ def create_app(
         return Markup(str(escape(text)).replace("/", "/<wbr>").replace(":", ":<wbr>"))
 
     env.filters["breakable"] = breakable
+
     def nav_counts() -> dict[str, int]:
         """Menu badge numbers from what is already stored; never runs a check, and any failure hides them."""
         try:
@@ -742,10 +746,15 @@ def create_app(
         except Exception:  # noqa: BLE001 – no /proc (or an odd one): leave it out
             pass
         try:
-            disks = app.state.disk_cache.get(datetime.now(timezone.utc))[0] or []
-            root = next((d for d in disks if d["mount"] == "/"), None)
-            if root is not None:
-                glance["disk"] = round(root["percent"])
+            cache = app.state.disk_cache
+            now = datetime.now(timezone.utc)
+            if cache.stale(now) and not cache.refreshing:
+                spawn_background(cache.refresh(app.state.docker))  # for the next visit; never awaited
+            disks, fetched = cache.get(now)
+            if fetched is not None and now - fetched <= GLANCE_DISK_MAX_AGE:
+                root = next((d for d in disks or [] if d["mount"] == "/"), None)
+                if root is not None:
+                    glance["disk"] = round(root["percent"])
         except Exception:  # noqa: BLE001
             pass
         return glance

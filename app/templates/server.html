@@ -39,8 +39,9 @@
       <h1 id="verdict-heading">{% if not verdict.headline.startswith("Server") %}<span class="visually-hidden">Server – </span>{% endif %}{{ verdict.headline }}</h1>
       {% if status %}
       <p class="verdict-sub">{% if status.os_name %}{{ status.os_name }} · {% endif %}{% if status.manager %}{{ status.manager }} · {% endif %}Checked {{ status.checked_at | uk_date }}</p>
+      {% if verdict.state == "error" and status.manager %}<p class="verdict-sub">Lists are from the last successful check.</p>{% endif %}
       {% else %}
-      <p class="verdict-sub">Press Check now to look for updates.</p>
+      <p class="verdict-sub">{% if can_check %}Press Check now to look for updates.{% else %}The next scheduled check will list them.{% endif %}</p>
       {% endif %}
     </div>
   </div>

@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import docker.errors
@@ -1596,7 +1597,56 @@ def test_dashboard_server_card_leaves_out_what_it_cannot_read(client_for, seeded
     server = summary[summary.index("stat-server"):summary.index("stat-images")]
     assert "OS updates" in server
     assert "Memory" not in server and "Disk" not in server and "reboot" not in server
-    assert calls == []  # the homepage never reads the disks itself
+    for _ in range(50):
+        if calls:
+            break
+        time.sleep(0.02)
+    assert len(calls) == 1  # nothing read yet: one background read, never awaited by the page
+
+
+def _disk_cache_read(app, minutes_ago):
+    app.state.disk_cache.disks = [{"mount": "/", "size": 1, "used": 1, "percent": 63.2}]
+    app.state.disk_cache.fetched = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+
+
+def _server_card(c):
+    summary = _summary(c.get("/").text)
+    return summary[summary.index("stat-server"):summary.index("stat-images")]
+
+
+def test_dashboard_server_card_hides_a_disk_reading_that_is_old(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    _disk_cache_read(app, 60)
+
+    async def refresh(*a, **k):
+        return None
+    app.state.disk_cache.refresh = refresh
+    assert "Disk /" not in _server_card(c)
+
+
+def test_dashboard_server_card_shows_a_recent_disk_reading(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    _disk_cache_read(app, 5)
+    assert "Disk / 63%" in _server_card(c)
+
+
+def test_dashboard_starts_one_background_disk_read_when_stale(client_for, seeded, no_proc):
+    c, app = client_for(result=seeded)
+    _with_status(app, os_status())
+    _disk_cache_read(app, 60)
+    calls = []
+
+    async def refresh(*a, **k):
+        calls.append(a)
+    app.state.disk_cache.refresh = refresh
+    c.get("/")
+    for _ in range(50):
+        if calls:
+            break
+        time.sleep(0.02)
+    assert len(calls) == 1
 
 
 def test_dashboard_server_rows_link_to_server(client_for, seeded, no_proc):

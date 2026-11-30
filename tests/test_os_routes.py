@@ -339,6 +339,14 @@ def test_server_page_shows_error_and_raw_output(settings, tmp_path):
     # The error sits above the banner, with the flashes.
     assert html.index('role="alert"') < html.index('class="verdict')
     assert "Show the package manager's output" in html and "E: Could not get lock" in html
+    assert "Lists are from the last successful check." in html
+
+
+def test_server_page_does_not_call_a_good_check_old(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status())
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "Lists are from the last successful check." not in html
 
 
 def test_server_page_offers_raw_output_without_an_error(settings, tmp_path):
@@ -374,6 +382,7 @@ def test_server_page_not_checked_yet(settings, tmp_path):
         html = c.get("/server").text
     assert "Not checked yet</h1>" in html and "Press Check now to look for updates." in html
     assert 'action="/server/check"' in html
+    assert "The next scheduled check will list them." not in html
     assert 'class="counter-label">OS updates<' not in html
     assert 'class="counter-label">Reboot<' not in html
     assert '<span class="counter-label">Container updates</span><span class="counter-value">–</span>' in html
@@ -789,3 +798,12 @@ def test_server_page_links_container_updates(settings, tmp_path, stats, seeded):
     assert n > 0
     assert ('<a class="verdict-counter counter-update" href="/"><span class="counter-label">'
             f'Container updates</span><span class="counter-value">{n}</span></a>') in html
+
+
+def test_server_page_not_checked_yet_tells_a_viewer_about_the_schedule(settings, tmp_path):
+    app = server_app(settings, tmp_path)
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "Not checked yet</h1>" in html
+    assert "Press Check now" not in html
+    assert "The next scheduled check will list them." in html
