@@ -5,6 +5,12 @@ All notable changes to Docker Manager are recorded in this file.
 The format is based on [Keep a Change Log](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- After an update, pages no longer show with the previous release's styles until the browser is refreshed.
+
 ## [0.6.1] - 2026-11-30
 
 ### Changed
