@@ -636,7 +636,16 @@ def create_app(
         return Markup(str(escape(text)).replace("/", "/<wbr>").replace(":", ":<wbr>"))
 
     env.filters["breakable"] = breakable
+    def nav_counts() -> dict[str, int]:
+        """Menu badge numbers from what is already stored; never runs a check, and any failure hides them."""
+        try:
+            return view.nav_counts(osupdates.load_status(app.state.store), _latest(app))
+        except Exception:
+            log.warning("Couldn't work out the menu badges", exc_info=True)
+            return {"server": 0, "images": 0}
+
     env.globals.update(
+        nav_counts=nav_counts,
         server_name=app.state.settings.server_name,
         app_version=__version__,
         static_url=static_url,

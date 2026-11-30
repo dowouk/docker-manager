@@ -27,11 +27,12 @@
         </span>
       </a>
       <nav class="site-nav" aria-label="Main">
+        {% set counts = nav_counts() %}
         <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Containers</a>
         <a href="/history"{% if path.startswith("/history") or path.startswith("/jobs") %} aria-current="page"{% endif %}>History</a>
         <a href="/layout"{% if path.startswith("/layout") %} aria-current="page"{% endif %}>Layout</a>
-        <a href="/images"{% if path.startswith("/images") %} aria-current="page"{% endif %}>Images</a>
-        <a href="/server"{% if path.startswith("/server") %} aria-current="page"{% endif %}>Server</a>
+        <a href="/images"{% if path.startswith("/images") %} aria-current="page"{% endif %}>Images{% if counts.images %}<span class="nav-badge">{{ counts.images }}<span class="visually-hidden"> unused image{{ "" if counts.images == 1 else "s" }}</span></span>{% endif %}</a>
+        <a href="/server"{% if path.startswith("/server") %} aria-current="page"{% endif %}>Server{% if counts.server %}<span class="nav-badge nav-badge-update">{{ counts.server }}<span class="visually-hidden"> OS update{{ "" if counts.server == 1 else "s" }} waiting</span></span>{% endif %}</a>
         {% if can(user, Role.ADMIN) %}
         <a href="/users"{% if path.startswith("/users") %} aria-current="page"{% endif %}>Users</a>
         <a href="/settings"{% if path.startswith("/settings") %} aria-current="page"{% endif %}>Settings</a>
