@@ -176,6 +176,10 @@ h2 { margin: 0; font-size: 18px; font-weight: 600; }
   font-variant-numeric: tabular-nums; }
 .stat-number-error { color: var(--err-strong); }
 .stat-unit { font-size: 14px; color: var(--muted); }
+.stat-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.stat-meta .stat-number-error { font-weight: 600; }
+a.stat-link { color: inherit; text-decoration: none; }
+a.stat-link:hover { border-color: var(--line-strong); background: var(--surface-2); color: inherit; }
 .health-bar { display: flex; gap: 4px; height: 10px; }
 .seg { border-radius: 5px; min-width: 6px; }
 .seg-current { background: var(--ok); }
