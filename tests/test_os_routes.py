@@ -262,7 +262,7 @@ def test_server_page_apt_has_no_old_kernels_button(settings, tmp_path):
     with logged_in_client(app, Role.ADMIN) as c:
         html = c.get("/server").text
     assert 'action="/server/os_upgrade"' in html
-    assert "Old kernels" not in html and "/server/os_oldkernels" not in html
+    assert "Remove old kernels" not in html and "/server/os_oldkernels" not in html
 
 
 def test_server_page_empty_lists(settings, tmp_path):

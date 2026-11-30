@@ -1662,6 +1662,14 @@ def test_dashboard_server_rows_alone_show_the_section(client_for, no_proc):
     assert "everything is up to date" not in html and "Nothing needs you" not in html
 
 
+def test_dashboard_lede_counts_the_unused_images_card(client_for, no_proc):
+    c, app = client_for(result=_result_with_unused())
+    app.state.settings.unused_images_warn_gb = 5
+    html = c.get("/").text
+    assert "Needs attention" in html
+    assert "1 needs your attention" in html and "everything is up to date" not in html
+
+
 def test_dashboard_unused_images_card(client_for, no_proc):
     c, _ = client_for(result=_result_with_unused())
     summary = _summary(c.get("/").text)

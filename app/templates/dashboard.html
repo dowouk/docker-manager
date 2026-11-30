@@ -124,7 +124,7 @@ data-name="{{ name | lower }}" data-image="{{ image | lower }}" data-project="{{
     {% if overview %}
     <p class="lede">
       {{ overview.total }} container{{ "s" if overview.total != 1 }} across {{ overview.stacks }} stack{{ "s" if overview.stacks != 1 }}
-      {% set need = overview.attention + server_rows | length %}
+      {% set need = attention | length + server_rows | length %}
       · {% if need %}{{ need }} need{{ "s" if need == 1 }} your attention{% else %}everything is up to date{% endif %}
     </p>
     {% endif %}

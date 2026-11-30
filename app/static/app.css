@@ -442,7 +442,7 @@ dialog form[method="dialog"] { margin-top: 12px; }
   .data td[data-label="Container"]::before { display: none; }
   .data .col-action { text-align: left; }
   .data td.no-action { display: none; }
-  .row-actions { justify-content: flex-start; }
+  .row-actions { justify-content: flex-start; flex-wrap: wrap; }
   .row-actions .meta { text-align: left; }
 }
 @media (max-width: 420px) {
