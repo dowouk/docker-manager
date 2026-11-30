@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The Server page leads with whether anything needs doing, shows live CPU, memory and disks in one strip, and lists each job – updates, autoremove, old kernels, reboot – in one place.
+- The homepage shows waiting OS updates, a reboot or packages to remove in Needs attention, and the menu shows how many OS updates and unused images are waiting.
+
 ### Fixed
 
+- The homepage summary line counts every card in Needs attention, including unused images.
+- The All containers table no longer runs off the screen on a phone when a row has several buttons.
 - After an update, pages no longer show with the previous release's styles until the browser is refreshed.
 
 ## [0.6.1] - 2026-11-30
