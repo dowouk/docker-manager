@@ -1721,6 +1721,8 @@ def create_app(
         return render(
             request, "server.html", user,
             status=status,
+            verdict=view.server_verdict(status),
+            package_tags=view.package_tags,
             stats=await server_stats(status),
             uptime_text=serverstats.uptime_text,
             can_check=user.role >= Role.OPERATOR,

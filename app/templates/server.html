@@ -12,34 +12,74 @@
 {% endif %}
 {% endblock %}
 {% block content %}
-<section class="intro">
-  <div>
-    <h1>Server</h1>
-    {% if status %}
-    <p class="lede">{% if status.os_name %}{{ status.os_name }} · {% endif %}{% if status.manager %}{{ status.manager }} · {% endif %}Checked {{ status.checked_at | uk_date }}</p>
+{# Decorative icons: the text next to each one says the same thing. #}
+{% macro icon(name, size=18) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "update" %}<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
+{%- elif name == "ok" %}<path d="M20 6 9 17l-5-5"/>
+{%- elif name == "remove" %}<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>
+{%- elif name == "reboot" %}<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>
+{%- elif name == "error" %}<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
+{%- elif name == "unsupported" %}<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>
+{%- elif name == "unknown" %}<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>
+{%- else %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{%- endif %}</svg>
+{%- endmacro %}
+{% if flash %}{% set text, level = flash %}{% if level == "ok" %}<p class="notice notice-ok" role="status">{{ text }}</p>{% else %}<p class="notice notice-error" role="alert">{{ text }}</p>{% endif %}{% endif %}
+{% if status and status.error %}<p class="notice notice-error" role="alert">{{ status.error }}</p>{% endif %}
+
+{# The verdict and its counters are drawn with the page, so they always agree with the list below. #}
+{% set tones = {"updates": "update", "current": "ok", "reboot": "warn", "error": "error", "unsupported": "muted", "unchecked": "muted"} %}
+{% set icons = {"updates": "update", "current": "ok", "reboot": "reboot", "error": "error", "unsupported": "unsupported", "unchecked": "clock"} %}
+{% set listed = verdict.state not in ("unchecked", "unsupported") %}
+<section class="verdict" aria-labelledby="verdict-heading">
+  <div class="verdict-main">
+    <span class="verdict-icon tone-{{ tones[verdict.state] }}">{{ icon(icons[verdict.state], 28) }}</span>
+    <div class="verdict-text">
+      <h1 id="verdict-heading">{% if not verdict.headline.startswith("Server") %}<span class="visually-hidden">Server – </span>{% endif %}{{ verdict.headline }}</h1>
+      {% if status %}
+      <p class="verdict-sub">{% if status.os_name %}{{ status.os_name }} · {% endif %}{% if status.manager %}{{ status.manager }} · {% endif %}Checked {{ status.checked_at | uk_date }}</p>
+      {% else %}
+      <p class="verdict-sub">Press Check now to look for updates.</p>
+      {% endif %}
+    </div>
+  </div>
+  <div class="verdict-counters">
+    {% if listed %}
+    {% if status.manager %}
+    {% set os_n = status.updates | length %}
+    <a class="verdict-counter{{ ' counter-update' if os_n }}" href="#os-updates"><span class="counter-label">OS updates</span><span class="counter-value">{{ os_n }}</span></a>
+    {% else %}
+    <div class="verdict-counter"><span class="counter-label">OS updates</span><span class="counter-value">–</span></div>
+    {% endif %}
+    {% endif %}
+    {% set c_n = stats.containers.updates %}
+    <a class="verdict-counter{{ ' counter-update' if c_n }}" href="/"><span class="counter-label">Container updates</span><span class="counter-value">{{ "–" if c_n is none else c_n }}</span></a>
+    {% if listed %}
+    {% set reboot = status.reboot_needed %}
+    <div class="verdict-counter{{ ' counter-warn' if reboot }}"><span class="counter-label">Reboot</span><span class="counter-value">{{ "Unknown" if reboot is none else ("Needed" if reboot else "Not needed") }}</span></div>
     {% endif %}
   </div>
 </section>
-{% if flash %}{% set text, level = flash %}{% if level == "ok" %}<p class="notice notice-ok" role="status">{{ text }}</p>{% else %}<p class="notice notice-error" role="alert">{{ text }}</p>{% endif %}{% endif %}
 
 {# Live stats: rendered here so they show without JS; app.js refreshes them every 5 s. #}
 {% macro usage_level(p) %}{{ "red" if p >= 90 else ("amber" if p >= 80 else "ok") }}{% endmacro %}
 {% macro usage_bar(p, name) %}<div class="usage-bar" data-level="{{ usage_level(p) }}"{% if name %} data-stat-bar="{{ name }}"{% endif %}><span class="usage-fill" style="width: {{ [[p, 0] | max, 100] | min }}%"></span></div>{% endmacro %}
 {% set cpu, mem, disks = stats.cpu, stats.memory, stats.disks %}
-<section class="server-stats" data-server-stats aria-label="Live server stats">
-  <div class="stat">
+<section class="stats-strip" data-server-stats aria-label="Live server stats">
+  <div class="strip-cell">
     <span class="stat-label">CPU</span>
-    <div class="stat-figure"><span class="stat-number" data-stat="cpu-percent">{{ "%.0f%%" % cpu.percent if cpu and cpu.percent is not none else "–" }}</span></div>
+    <span class="strip-number" data-stat="cpu-percent">{{ "%.0f%%" % cpu.percent if cpu and cpu.percent is not none else "–" }}</span>
     {{ usage_bar(cpu.percent if cpu and cpu.percent is not none else 0, "cpu") }}
     <p class="meta" data-stat="cpu-detail">{% if cpu %}{% if cpu.load %}Load {% for l in cpu.load %}{{ "%.2f" % l }}{{ " · " if not loop.last }}{% endfor %} – {% endif %}{{ cpu.cores }} core{{ "" if cpu.cores == 1 else "s" }}{% else %}Not available{% endif %}</p>
   </div>
-  <div class="stat">
+  <div class="strip-cell">
     <span class="stat-label">Memory</span>
-    <div class="stat-figure"><span class="stat-number" data-stat="mem-percent">{{ "%.0f%%" % mem.percent if mem else "–" }}</span></div>
+    <span class="strip-number" data-stat="mem-percent">{{ "%.0f%%" % mem.percent if mem else "–" }}</span>
     {{ usage_bar(mem.percent if mem else 0, "mem") }}
     <p class="meta" data-stat="mem-detail">{% if mem %}{{ mem.used | human_size }} of {{ mem.total | human_size }}{% if mem.swap_total %} · swap {{ mem.swap_used | human_size }} of {{ mem.swap_total | human_size }}{% endif %}{% else %}Not available{% endif %}</p>
   </div>
-  <div class="stat stat-disks">
+  <div class="strip-cell">
     <span class="stat-label">Disks</span>
     <ul class="disk-list" data-stat="disks">
       {% if disks %}
@@ -54,101 +94,97 @@
       {% endif %}
     </ul>
   </div>
-  <div class="stat">
+  <div class="strip-cell">
     <span class="stat-label">Up for</span>
-    <div class="stat-figure"><span class="stat-number stat-number-text" data-stat="uptime">{{ uptime_text(stats.uptime) if stats.uptime is not none else "–" }}</span></div>
-    <ul class="waiting-list">
-      {% set os_n = stats.os.updates %}
-      {% if os_n is not none %}
-      <li><a href="#updates-heading" data-stat="os-updates">{{ os_n }} OS update{{ "" if os_n == 1 else "s" }} waiting</a><span data-stat="reboot"{% if not stats.os.reboot_needed %} hidden{% endif %}> – reboot needed</span></li>
-      {% endif %}
-      {% set c_n = stats.containers.updates %}
-      <li><a href="/" data-stat="container-updates">{% if c_n is none %}Containers not checked yet{% else %}{{ c_n }} container update{{ "" if c_n == 1 else "s" }}{% endif %}</a></li>
-    </ul>
+    <span class="strip-number strip-number-text" data-stat="uptime">{{ uptime_text(stats.uptime) if stats.uptime is not none else "–" }}</span>
+    <p class="meta">Refreshed every 5 s</p>
   </div>
 </section>
 
-{% if not status %}
-<p class="notice">Not checked yet – press Check now.</p>
-{% else %}
-{% if status.reboot_needed %}<p class="notice" role="status">The server needs a reboot to finish installing updates – reboot it by hand when it suits you.</p>{% endif %}
-{% if status.error %}<p class="notice notice-error" role="alert">{{ status.error }}</p>{% endif %}
-{% if status.raw %}
+{% if status and status.manager %}
+{% set n = status.updates | length %}
+<section class="block" aria-labelledby="maint-heading">
+  <h2 id="maint-heading">Maintenance</h2>
+  <div class="maint-list">
+    {% set tags = namespace(docker=false, security=0) %}
+    {% for p in status.updates %}{% set t = package_tags(p, status.manager) %}{% if "restarts Docker" in t %}{% set tags.docker = true %}{% endif %}{% if "security" in t %}{% set tags.security = tags.security + 1 %}{% endif %}{% endfor %}
+    <div class="maint-row" id="os-updates">
+      <div class="maint-head">
+        <span class="maint-icon tone-{{ 'update' if n else 'ok' }}">{{ icon("update" if n else "ok") }}</span>
+        <div class="maint-body">
+          <h3 class="maint-title">OS updates{% if n %} <span class="pill pill-update">{{ n }} waiting</span>{% endif %}{% if tags.security %} <span class="pill pill-error">{{ tags.security }} security</span>{% endif %}</h3>
+          <p class="maint-line">{% if not n %}Nothing waiting{% elif tags.docker %}Includes Docker – the dashboard picks the job up again after Docker restarts{% else %}Installed together, in one job{% endif %}</p>
+        </div>
+        {% if can_change and n %}
+        <form method="post" action="/server/os_upgrade" data-confirm="Install {{ n }} update{{ '' if n == 1 else 's' }} on the server?" data-confirm-detail="{{ status.updates | map(attribute='name') | join(', ') }}. Docker may restart if it is one of them – the dashboard will pick the job up again." data-confirm-button="Install updates">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="checked_at" value="{{ list_stamp }}">
+          <button type="submit" class="button button-update">Install updates</button>
+        </form>
+        {% endif %}
+      </div>
+      {% if n %}
+      <details class="maint-packages"{% if n <= 20 %} open{% endif %}>
+        <summary>Packages ({{ n }})</summary>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th scope="col">Package</th><th scope="col">Version</th><th scope="col">From</th></tr></thead>
+            <tbody>
+              {% for p in status.updates %}
+              <tr>
+                <td data-label="Package"><span class="mono">{{ p.name }}</span>{% for t in package_tags(p, status.manager) %} <span class="pill {{ 'pill-error' if t == 'security' else 'pill-update' }}">{{ t }}</span>{% endfor %}</td>
+                <td data-label="Version"><span class="mono">{{ p.current or "–" }} <span class="faint" aria-hidden="true">→</span><span class="visually-hidden">to</span> {{ p.new or "–" }}</span></td>
+                <td data-label="From">{{ p.repo or "–" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+
+    {% set lists = [("autoremove", "Autoremove", status.autoremove, "os_autoremove", "Autoremove", "Remove %d package%s that nothing needs any more?")] %}
+    {% if status.manager == "dnf" %}{% set lists = lists + [("oldkernels", "Remove old kernels", status.old_kernels, "os_oldkernels", "Remove old kernels", "Remove %d old kernel package%s?")] %}{% endif %}
+    {% for id, title, packages, action, button, question in lists %}
+    {% set k = packages | length %}
+    <div class="maint-row" id="{{ id }}">
+      <div class="maint-head">
+        <span class="maint-icon tone-{{ 'warn' if k else 'ok' }}">{{ icon("remove" if k else "ok") }}</span>
+        <div class="maint-body">
+          <h3 class="maint-title">{{ title }}{% if k %} <span class="pill pill-warn">{{ k }} package{{ "" if k == 1 else "s" }}</span>{% endif %}</h3>
+          <p class="maint-line">{% if k %}<span class="mono">{{ packages | map(attribute='name') | join(', ') }}</span>{% else %}Nothing to remove{% endif %}</p>
+        </div>
+        {% if can_change and k %}
+        <form method="post" action="/server/{{ action }}" data-confirm="{{ question % (k, '' if k == 1 else 's') }}" data-confirm-detail="{{ packages | map(attribute='name') | join(', ') }}" data-confirm-button="{{ button }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="checked_at" value="{{ list_stamp }}">
+          <button type="submit" class="button button-quiet">{{ button }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+
+    {% set reboot = status.reboot_needed %}
+    <div class="maint-row" id="reboot">
+      <div class="maint-head">
+        <span class="maint-icon tone-{{ 'muted' if reboot is none else ('warn' if reboot else 'ok') }}">{{ icon("unknown" if reboot is none else ("reboot" if reboot else "ok")) }}</span>
+        <div class="maint-body">
+          <h3 class="maint-title">Reboot</h3>
+          <p class="maint-line">{% if reboot is none %}Unknown{% elif reboot %}Needed – reboot the server by hand when it suits you{% else %}Not needed right now – reboots are always done by hand{% endif %}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% if status and status.raw %}
 <details class="change-diff">
   <summary>Show the package manager's output</summary>
   <pre class="log">{{ status.raw }}</pre>
 </details>
-{% endif %}
-
-{% if status.manager %}
-{% set n = status.updates | length %}
-<section class="block" aria-labelledby="updates-heading">
-  <div class="block-head">
-    <h2 id="updates-heading">Updates waiting ({{ n }})</h2>
-    {% if can_change and n %}
-    <form method="post" action="/server/os_upgrade" data-confirm="Install {{ n }} update{{ '' if n == 1 else 's' }} on the server?" data-confirm-detail="{{ status.updates | map(attribute='name') | join(', ') }}. Docker may restart if it is one of them – the dashboard will pick the job up again." data-confirm-button="Install updates">
-      <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="checked_at" value="{{ list_stamp }}">
-      <button type="submit" class="button button-danger">Install updates</button>
-    </form>
-    {% endif %}
-  </div>
-  {% if n %}
-  <div class="table-wrap">
-    <table class="data">
-      <thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">New</th><th scope="col">From</th></tr></thead>
-      <tbody>
-        {% for p in status.updates %}
-        <tr>
-          <td data-label="Package"><span class="mono">{{ p.name }}</span></td>
-          <td data-label="Installed"><span class="mono">{{ p.current or "–" }}</span></td>
-          <td data-label="New"><span class="mono">{{ p.new or "–" }}</span></td>
-          <td data-label="From">{{ p.repo or "–" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="notice">Everything is up to date.</p>
-  {% endif %}
-</section>
-
-{% set lists = [("autoremove", "Autoremove", status.autoremove, "os_autoremove", "Autoremove", "Remove %d package%s that nothing needs any more?")] %}
-{% if status.manager == "dnf" %}{% set lists = lists + [("oldkernels", "Old kernels", status.old_kernels, "os_oldkernels", "Remove old kernels", "Remove %d old kernel package%s?")] %}{% endif %}
-{% for id, heading, packages, action, button, question in lists %}
-{% set n = packages | length %}
-<section class="block" aria-labelledby="{{ id }}-heading">
-  <div class="block-head">
-    <h2 id="{{ id }}-heading">{{ heading }} ({{ n }})</h2>
-    {% if can_change and n %}
-    <form method="post" action="/server/{{ action }}" data-confirm="{{ question % (n, '' if n == 1 else 's') }}" data-confirm-detail="{{ packages | map(attribute='name') | join(', ') }}" data-confirm-button="{{ button }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="checked_at" value="{{ list_stamp }}">
-      <button type="submit" class="button button-danger">{{ button }}</button>
-    </form>
-    {% endif %}
-  </div>
-  {% if n %}
-  <div class="table-wrap">
-    <table class="data">
-      <thead><tr><th scope="col">Package</th><th scope="col">Version</th></tr></thead>
-      <tbody>
-        {% for p in packages %}
-        <tr>
-          <td data-label="Package"><span class="mono">{{ p.name }}</span></td>
-          <td data-label="Version"><span class="mono">{{ p.current or p.new or "–" }}</span></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="notice">Nothing to remove.</p>
-  {% endif %}
-</section>
-{% endfor %}
-{% endif %}
 {% endif %}
 
 {% include "_confirm_dialog.html" %}

@@ -235,7 +235,8 @@ def test_server_page_lists_updates_for_viewer(settings, tmp_path):
     html = r.text
     assert "Rocky Linux 9.5" in html and "dnf" in html
     assert "openssl-libs" in html and "3.0.7-29.el9" in html and "docker-ce-stable" in html
-    assert "Updates waiting (2)" in html
+    assert '<h1 id="verdict-heading"><span class="visually-hidden">Server – </span>2 updates waiting</h1>' in html
+    assert 'id="os-updates"' in html and '<span class="pill pill-update">2 waiting</span>' in html
     assert "libfoo-old" in html and "kernel-core" in html
     assert "Install updates" not in html and "/server/os_upgrade" not in html
     assert "/server/check" not in html  # Check now is for Operators
@@ -251,7 +252,8 @@ def test_server_page_admin_sees_buttons_dnf(settings, tmp_path):
         assert f'action="/server/{action}"' in html and button in html
     assert ('data-confirm="Install 2 updates on the server?" data-confirm-detail="openssl-libs, '
             'docker-ce. Docker may restart if it is one of them – the dashboard will pick the job up again."') in html
-    assert "Old kernels (1)" in html and "Autoremove (1)" in html
+    assert ">Remove old kernels <" in html and ">Autoremove <" in html
+    assert html.count('<span class="pill pill-warn">1 package</span>') == 2
     assert 'action="/server/check"' in html and 'id="confirm-dialog"' in html
 
 
@@ -267,16 +269,65 @@ def test_server_page_empty_lists(settings, tmp_path):
     app = server_app(settings, tmp_path, os_status(updates=[], autoremove=[], old_kernels=[]))
     with logged_in_client(app, Role.ADMIN) as c:
         html = c.get("/server").text
-    assert "Everything is up to date." in html and "Nothing to remove." in html
-    assert "/server/os_upgrade" not in html
+    assert "Server is up to date</h1>" in html
+    assert "Nothing waiting" in html and html.count("Nothing to remove") == 2
+    assert "/server/os_upgrade" not in html and "/server/os_autoremove" not in html
+    assert "<details" not in html.split('id="os-updates"')[1].split("</section>")[0]
 
 
-def test_server_page_reboot_notice(settings, tmp_path):
-    app = server_app(settings, tmp_path, os_status(reboot_needed=True))
+def test_server_page_tags_packages(settings, tmp_path):
+    apt = os_status("apt", updates=[
+        Package("openssl", "3.0.13-1", "3.0.13-2", "noble-security"),
+        Package("containerd.io", "1.7.1", "1.7.2", "download.docker.com"),
+        Package("moby-engine", "1", "2", "noble-updates")])
+    app = server_app(settings, tmp_path, apt)
     with logged_in_client(app, Role.VIEWER) as c:
         html = c.get("/server").text
-    assert ("The server needs a reboot to finish installing updates – reboot it by hand "
-            "when it suits you.") in html
+    assert html.count('<span class="pill pill-error">security</span>') == 1
+    assert html.count('<span class="pill pill-update">restarts Docker</span>') == 2
+    assert "Includes Docker" in html
+    assert 'data-label="Version"><span class="mono">3.0.13-1 <span class="faint" aria-hidden="true">→</span>' in html
+
+
+def test_server_page_dnf_gets_no_security_tag(settings, tmp_path):
+    status = os_status(updates=[Package("openssl", "1", "2", "baseos-security")])
+    app = server_app(settings, tmp_path, status)
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "pill-error\">security" not in html
+    assert "Includes Docker" not in html
+
+
+@pytest.mark.parametrize("n, opened", [(1, True), (20, True), (21, False)])
+def test_server_page_package_list_opens_for_short_lists(settings, tmp_path, n, opened):
+    updates = [Package(f"pkg{i}", "1", "2", "baseos") for i in range(n)]
+    app = server_app(settings, tmp_path, os_status(updates=updates))
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert f"<summary>Packages ({n})</summary>" in html
+    assert ('<details class="maint-packages" open>' in html) is opened
+
+
+@pytest.mark.parametrize("needed, counter, line", [
+    (True, "Needed", "Needed – reboot the server by hand when it suits you"),
+    (False, "Not needed", "Not needed right now – reboots are always done by hand"),
+    (None, "Unknown", "Unknown"),
+])
+def test_server_page_reboot(settings, tmp_path, needed, counter, line):
+    app = server_app(settings, tmp_path, os_status(reboot_needed=needed))
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert f'<span class="counter-label">Reboot</span><span class="counter-value">{counter}</span>' in html
+    assert '<h3 class="maint-title">Reboot</h3>' in html
+    assert f'<p class="maint-line">{line}</p>' in html
+    assert "2 updates waiting</h1>" in html  # updates win over a pending reboot
+
+
+def test_server_page_reboot_needed_with_nothing_waiting(settings, tmp_path):
+    app = server_app(settings, tmp_path, os_status(updates=[], reboot_needed=True))
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "Reboot needed</h1>" in html
 
 
 def test_server_page_shows_error_and_raw_output(settings, tmp_path):
@@ -284,6 +335,9 @@ def test_server_page_shows_error_and_raw_output(settings, tmp_path):
     with logged_in_client(app, Role.VIEWER) as c:
         html = c.get("/server").text
     assert "The package manager is busy" in html
+    assert "Couldn&#39;t check the server</h1>" in html
+    # The error sits above the banner, with the flashes.
+    assert html.index('role="alert"') < html.index('class="verdict')
     assert "Show the package manager's output" in html and "E: Could not get lock" in html
 
 
@@ -291,7 +345,7 @@ def test_server_page_offers_raw_output_without_an_error(settings, tmp_path):
     app = server_app(settings, tmp_path, os_status(raw="Inst odd-line-nobody-parsed"))
     with logged_in_client(app, Role.VIEWER) as c:
         html = c.get("/server").text
-    assert 'role="alert"' not in html.split("server-stats")[-1]
+    assert 'role="alert"' not in html
     assert "Show the package manager's output" in html and "odd-line-nobody-parsed" in html
 
 
@@ -302,7 +356,11 @@ def test_server_page_unsupported(settings, tmp_path):
     app = server_app(settings, tmp_path, status, runner=runner)
     with logged_in_client(app, Role.ADMIN, follow_redirects=False) as c:
         html = c.get("/server").text
-        assert "Not supported on this server" in html
+        assert "Not supported on this server</h1>" in html
+        assert 'class="counter-label">OS updates<' not in html
+        assert 'class="counter-label">Reboot<' not in html
+        assert 'class="counter-label">Container updates<' in html
+        assert 'id="os-updates"' not in html
         for action in osupdates.OS_KINDS:
             assert f"/server/{action}" not in html
         r = c.post("/server/os_upgrade", data=CHANGE)
@@ -314,8 +372,11 @@ def test_server_page_not_checked_yet(settings, tmp_path):
     app = server_app(settings, tmp_path)
     with logged_in_client(app, Role.OPERATOR) as c:
         html = c.get("/server").text
-    assert "Not checked yet – press Check now." in html
+    assert "Not checked yet</h1>" in html and "Press Check now to look for updates." in html
     assert 'action="/server/check"' in html
+    assert 'class="counter-label">OS updates<' not in html
+    assert 'class="counter-label">Reboot<' not in html
+    assert '<span class="counter-label">Container updates</span><span class="counter-value">–</span>' in html
 
 
 def test_change_needs_admin(settings, tmp_path, own):
@@ -433,6 +494,17 @@ def test_server_page_change_forms_carry_the_list_they_show(settings, tmp_path):
     assert html.count('name="checked_at" value="2026-11-29T09:30:00+00:00"') == 3
     # The install confirm names the packages, as the removals do.
     assert 'data-confirm-detail="openssl-libs, docker-ce' in html
+
+
+def test_server_page_failed_detection_has_no_list_to_link(settings, tmp_path):
+    status = os_status(manager=None, updates=[], autoremove=[], old_kernels=[],
+                       reboot_needed=None, error="Couldn't tell which package manager this is")
+    app = server_app(settings, tmp_path, status)
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/server").text
+    assert "Couldn&#39;t check the server</h1>" in html
+    assert 'id="os-updates"' not in html and 'href="#os-updates"' not in html
+    assert '<span class="counter-label">OS updates</span><span class="counter-value">–</span>' in html
 
 
 def test_server_page_offers_no_change_after_a_failed_listing(settings, tmp_path):
@@ -681,8 +753,15 @@ def test_server_page_shows_stats(settings, tmp_path, stats):
     assert "85.0 GB" in html and "100.0 GB" in html
     assert 'data-level="amber"' in html
     assert "3 days, 4 h" in html
-    assert '2 OS updates waiting' in html and 'href="#updates-heading"' in html
-    assert "reboot needed" in html
+    assert 'href="#os-updates"' in html and 'id="os-updates"' in html
+    assert '<span class="counter-label">OS updates</span><span class="counter-value">2</span>' in html
+    assert '<span class="counter-value">Needed</span>' in html
+    # The banner counters are drawn with the page, not updated live.
+    for hook in ("os-updates", "container-updates", "reboot"):
+        assert f'data-stat="{hook}"' not in html
+    for hook in ("cpu-percent", "cpu-detail", "mem-percent", "mem-detail", "disks", "uptime"):
+        assert f'data-stat="{hook}"' in html
+    assert 'data-stat-bar="cpu"' in html and 'data-stat-bar="mem"' in html
     assert "—" not in html
 
 
@@ -695,7 +774,7 @@ def test_server_page_shows_stats_when_unsupported(settings, tmp_path, stats):
         html = c.get("/server").text
     assert "Not supported on this server" in html
     assert "data-server-stats" in html and "75%" in html and "3 days, 4 h" in html
-    assert "OS updates waiting" not in html and 'href="#updates-heading"' not in html
+    assert 'href="#os-updates"' not in html
 
 
 def test_server_page_links_container_updates(settings, tmp_path, stats, seeded):  # noqa: F811
@@ -704,4 +783,9 @@ def test_server_page_links_container_updates(settings, tmp_path, stats, seeded):
     app.state.store.save_check(result.to_dict(), result.checked_at)
     with logged_in_client(app, Role.VIEWER) as c:
         html = c.get("/server").text
-    assert "container update" in html and 'href="/"' in html
+    from app import skips as skips_mod
+    from app.digest import update_count
+    n = update_count(skips_mod.visible_result(result, app.state.skips)[0])
+    assert n > 0
+    assert ('<a class="verdict-counter counter-update" href="/"><span class="counter-label">'
+            f'Container updates</span><span class="counter-value">{n}</span></a>') in html
