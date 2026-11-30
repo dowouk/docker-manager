@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Updated dependencies: httpx 0.29.
+- Updated dependencies: httpx 0.29 (#29).
 
 ## [0.6.0] - 2026-11-29
 
