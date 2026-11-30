@@ -106,3 +106,25 @@ The 0.6.0 Server page works but reads as a stack of separate boxes. You have to 
 ## Left to the builder
 
 The exact class names and markup, within the existing styles.
+
+## Addendum – phone menu (owner, 2026-11-30)
+
+The owner looked at the "Phone menu – today vs proposed" mock-up and said yes to it as drawn, with Check now staying in the bar.
+
+**Why:** at phone width the header takes about 240 px over five rows, on every page.
+
+**Below the existing 760 px breakpoint:**
+- **One slim bar:** logo and server name, then the page's header action (Check now, shown as an icon-only button with an accessible name, still one tap away), then a menu button.
+- **Menu button:** a `<details>` summary showing a burger icon, which becomes ✕ when open, with `aria-label` "Menu".
+  - When the Server or Images badge count is above 0, a small update-blue dot shows on the button, and the label says "Menu – updates waiting".
+- **The open panel** drops down under the bar, full width, over the page with a dimmed backdrop.
+  - The same links as the desktop menu, as full-width 48 px rows. The current page is highlighted, and badges are written in words ("5 updates", "1 unused").
+  - A divider, then the account name, an Auto / Light / Dark segmented choice (three submit buttons on the existing `/account/theme` form, with the current one marked `aria-pressed`), Account, and Sign out.
+- **Nothing else from the header shows on phone:** the desktop links, theme button and avatar menu are hidden there.
+- **Works without JS.** With JS, the panel closes on Escape (focus back to the button) and on a click outside, like the account menu.
+
+**At and above 760 px nothing changes.**
+
+**My calls:**
+- Render the links from one Jinja macro so the two menus can't drift apart.
+- Hide the Check now text on phone with a `visually-hidden` label span, in the two templates that set `header_actions` (dashboard, server).
