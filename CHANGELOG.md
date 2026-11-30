@@ -5,13 +5,16 @@ All notable changes to Docker Manager are recorded in this file.
 The format is based on [Keep a Change Log](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-11-30
+
+### Added
+
+- The homepage shows waiting OS updates, a reboot or packages to remove in Needs attention, and the menu shows how many OS updates and unused images are waiting.
+- On a phone, the menu sits behind one button, so pages start near the top of the screen.
 
 ### Changed
 
 - The Server page leads with whether anything needs doing, shows live CPU, memory and disks in one strip, and lists each job – updates, autoremove, old kernels, reboot – in one place.
-- The homepage shows waiting OS updates, a reboot or packages to remove in Needs attention, and the menu shows how many OS updates and unused images are waiting.
-- On a phone, the menu sits behind one button, so pages start near the top of the screen.
 
 ### Fixed
 
