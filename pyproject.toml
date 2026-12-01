@@ -8,7 +8,7 @@ dynamic = ["version"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi==0.165.*",
-    "uvicorn[standard]==0.54.*",
+    "uvicorn[standard]==0.55.*",
     "jinja2==3.1.*",
     "httpx==0.29.*",
     "authlib==1.9.*",
