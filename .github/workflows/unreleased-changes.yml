@@ -6,8 +6,9 @@
 # one issue listing what has merged since the last v* tag, split into changes
 # that need a release and changes that do not: Dependabot's Actions and
 # development-dependency updates, changes that only touch dev tooling (.github/,
-# tests/, linter and test config, the dev side of composer.json and
-# composer.lock), and PRs labelled `no-release`. Security fixes sort first,
+# tests/, linter and test config, CLAUDE.md, AGENTS.md, .claude/, Superpowers
+# docs, the dev side of composer.json and composer.lock), and PRs labelled
+# `no-release`. Security fixes sort first,
 # ahead of every exemption, and majors are marked. The body is rewritten each
 # week, and the issue closes itself once nothing needs a release.
 #
@@ -178,9 +179,11 @@ jobs:
               else datetime.now(timezone.utc)
           )
           NO_RELEASE_GROUPS = {"actions", "composer-development", "pip-development"}
-          # Files that never reach a site: CI, tests, and linter and test config.
+          # Files that never reach a site: CI, tests, linter and test config,
+          # and AI assistant instructions and Superpowers plans and specs.
           DEV_FILE = re.compile(
-              r"(\.github/|tests/).*"
+              r"(\.github/|tests/|\.claude/|\.superpowers/|docs/superpowers/).*"
+              r"|(.*/)?(CLAUDE|AGENTS)\.md"
               r"|\.?phpcs\.xml(\.dist)?|phpunit\.xml(\.dist)?|phpstan\.neon(\.dist)?"
               r"|\.editorconfig|\.gitignore"
           )
