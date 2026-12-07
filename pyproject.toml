@@ -18,7 +18,7 @@ dependencies = [
     "azure-communication-email==1.1.*",
     "pydantic-settings==2.16.*",
     "python-multipart==0.0.*",
-    "cryptography==50.*",
+    "cryptography>=50,<52",
     "argon2-cffi==25.*",
     "pyotp==2.12.*",
     "segno==1.*",
