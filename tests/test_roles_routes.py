@@ -129,9 +129,14 @@ def test_route_minimum_role(app, method, path, minimum):
         return
     below = BELOW[minimum]
     with logged_in_client(app, below, follow_redirects=False) as c:
-        status = _send(c, method, path).status_code
+        r = _send(c, method, path)
+        status = r.status_code
     if below == Role.PENDING:  # the guard keeps pending users on /pending
         assert status in (302, 303, 403), f"{method} {path} gave {status} to a pending user"
+    elif r.headers.get("location") == "/account/password":
+        # The admin call above reset user 1's password, so the guard now sends this
+        # user (also id 1) to finish setting up their account – still no access.
+        assert status == 303
     else:
         assert status == 403, f"{method} {path} gave {status} to {below}"
 

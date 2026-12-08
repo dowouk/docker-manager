@@ -138,11 +138,15 @@ def assert_all_routes_guarded(app: FastAPI, expected_auth: set | None = None) ->
             for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                 for accept in ("text/html", "application/json", "text/event-stream"):
                     r = c.request(method, concrete, headers={"Accept": accept})
-                    assert r.status_code in (302, 401), (
+                    # An HTML navigation is redirected: 302 for GET, 303 for a form post.
+                    redirect = 302 if method == "GET" else 303
+                    assert r.status_code in (redirect, 401), (
                         f"{method} {concrete} ({accept}) returned {r.status_code} unauthenticated"
                     )
-                    if r.status_code == 302:
-                        assert r.headers["location"] == ("/setup" if setup_open else "/auth/login")
+                    if r.status_code == redirect:
+                        wanted = "/setup" if setup_open else (
+                            "/auth/login" if method == "GET" else "/auth/login?msg=expired")
+                        assert r.headers["location"] == wanted
         checked += 1
     assert auth_routes == (EXPECTED_AUTH_ROUTES if expected_auth is None else expected_auth), f"unexpected /auth routes: {auth_routes}"
     assert checked, "no routes were checked"

@@ -577,6 +577,12 @@ def test_signing_out_lands_on_the_sign_in_page_with_a_note(app, client):
     assert "You have been signed out" not in client.get("/auth/login").text
 
 
+def test_expired_note_shows_on_the_sign_in_page(client):
+    page = client.get("/auth/login?msg=expired")
+    assert page.status_code == 200
+    assert "Your session has expired - sign in again." in page.text
+
+
 def test_sign_in_note_is_never_reflected(client):
     page = client.get("/auth/login?msg=%3Cscript%3Ealert(1)%3C%2Fscript%3E")
     assert page.status_code == 200 and "<script>alert" not in page.text

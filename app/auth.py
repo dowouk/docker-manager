@@ -134,8 +134,14 @@ class AuthGuardMiddleware:
             return
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         accept = headers.get(b"accept", b"").decode("latin-1").lower()
-        if scope["method"] in ("GET", "HEAD") and "text/html" in accept:
-            response: Response = RedirectResponse(location, status_code=302)
+        if "text/html" in accept:
+            # A browser navigation or form post: send it somewhere useful, not JSON.
+            if scope["method"] in ("GET", "HEAD"):
+                response: Response = RedirectResponse(location, status_code=302)
+            else:
+                if location == "/auth/login" and status == 401:
+                    location = "/auth/login?msg=expired"  # the session ran out mid-form
+                response = RedirectResponse(location, status_code=303)
         elif status == 403:
             response = JSONResponse(
                 {"detail": detail or "Your account is waiting for approval"}, status_code=403)

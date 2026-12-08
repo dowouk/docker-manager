@@ -89,7 +89,10 @@ def complete_sign_in(request: Request, rec: UserRecord, method: str = "local") -
     return RedirectResponse(landing_page(rec, state.settings), status_code=303)
 
 
-SIGNIN_NOTES = {"signed_out": "You have been signed out."}
+SIGNIN_NOTES = {
+    "signed_out": "You have been signed out.",
+    "expired": "Your session has expired - sign in again.",
+}
 
 
 def setup_signin(app: FastAPI) -> None:

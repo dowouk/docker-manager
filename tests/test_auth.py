@@ -105,11 +105,21 @@ def test_html_get_redirects_to_login(client_app):
     assert r.status_code == 302 and r.headers["location"] == "/auth/login"
 
 
-def test_non_html_or_post_gets_401_json(client_app):
+def test_non_html_gets_401_json(client_app):
     r = client_app.get("/", headers={"Accept": "application/json"})
     assert r.status_code == 401 and r.json() == {"detail": "Not signed in"}
-    r = client_app.post("/check", headers={"Accept": "text/html"})
+    r = client_app.post("/check", headers={"Accept": "*/*"})
     assert r.status_code == 401 and r.json() == {"detail": "Not signed in"}
+
+
+def test_html_form_post_redirects_to_login_with_expired_note(client_app):
+    r = client_app.post("/check", headers={"Accept": "text/html,application/xhtml+xml"})
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?msg=expired"
+
+
+def test_html_get_has_no_expired_note(client_app):
+    r = client_app.get("/", headers={"Accept": "text/html"})
+    assert r.status_code == 302 and r.headers["location"] == "/auth/login"
 
 
 def test_sse_without_session_is_401(client_app):
@@ -233,6 +243,14 @@ def test_pending_user_only_reaches_pending_page(settings):
         assert 'action="/auth/logout"' in r.text and CSRF in r.text
         assert c.get("/auth/signed-out").headers["location"] == SIGNED_OUT
     assert CALLS == []
+
+
+def test_pending_user_html_form_post_redirects_to_pending(settings):
+    app = make_app(settings)
+    with TestClient(app, base_url="https://testserver", follow_redirects=False) as c:
+        sign_in(c, app, Role.PENDING)
+        r = c.post("/check", headers=HTML)
+        assert r.status_code == 303 and r.headers["location"] == "/pending"
 
 
 def test_active_user_is_sent_away_from_pending(settings):
