@@ -55,6 +55,10 @@ ROUTE_ROLES: list[tuple[str, str, Role]] = [
     ("POST", "/settings/signin/test", Role.ADMIN),
     ("POST", "/settings/group-mappings", Role.ADMIN),
     ("POST", "/settings/group-mappings/1/delete", Role.ADMIN),
+    ("POST", "/settings/branding/logo", Role.ADMIN),
+    ("POST", "/settings/branding/logo/reset", Role.ADMIN),
+    ("POST", "/settings/branding/favicon", Role.ADMIN),
+    ("POST", "/settings/branding/favicon/reset", Role.ADMIN),
     ("POST", "/settings/1", Role.ADMIN),
     ("GET", "/pending", Role.PENDING),
     ("GET", "/account/password", Role.PENDING),
@@ -87,7 +91,7 @@ BELOW = {Role.VIEWER: Role.PENDING, Role.OPERATOR: Role.VIEWER, Role.ADMIN: Role
 
 def _is_public(path: str) -> bool:
     norm = path.rstrip("/") + "/"
-    return norm.startswith(("/auth/", "/static/", "/setup/")) or norm == "/healthz/"
+    return norm.startswith(("/auth/", "/static/", "/setup/", "/branding/")) or norm == "/healthz/"
 
 
 def _app_routes(app) -> set[tuple[str, str]]:

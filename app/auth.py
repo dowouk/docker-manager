@@ -17,7 +17,7 @@ from app.roles import Role
 from app.sessions import ServerSessionMiddleware, SessionStore
 from app.users import UserRecord, UserStore
 
-_PUBLIC_PREFIXES = ("/auth/", "/static/")
+_PUBLIC_PREFIXES = ("/auth/", "/static/", "/branding/")
 SIGNED_OUT_URL = "/auth/login?msg=signed_out"
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 

@@ -132,7 +132,7 @@ def test_sse_without_session_is_401(client_app):
     "path",
     ["/authx", "/auth", "//auth/login", "/auth/../", "/auth/../check", "/static/../check",
      "/%2e%2e/check", "/auth/%2e%2e/check", "/auth/..%2fcheck", "/auth\\..\\check",
-     "/Auth/login", "/staticx/a"],
+     "/Auth/login", "/staticx/a", "/branding/../check"],
 )
 def test_auth_prefix_tricks_do_not_bypass(client_app, path):
     r = client_app.post(path, headers={"Accept": "application/json"})
@@ -142,7 +142,7 @@ def test_auth_prefix_tricks_do_not_bypass(client_app, path):
 
 
 @pytest.mark.parametrize("path", ["/authx", "//auth/login", "/auth/../check", "/static/../check",
-                                  "/auth/%2e%2e/check"])
+                                  "/auth/%2e%2e/check", "/branding/../check"])
 def test_tricks_are_guarded_with_401(client_app, path):
     r = client_app.get(path, headers={"Accept": "application/json"})
     assert r.status_code == 401

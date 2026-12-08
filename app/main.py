@@ -18,7 +18,7 @@ import docker.errors
 import httpx
 import jinja2
 from markupsafe import Markup, escape
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -31,7 +31,10 @@ from app.checker import CheckResult, ContainerStatus, Status, check_all
 from app.compose_edit import (
     EditRefused, apply_options_change, plan_service_options, plan_tag_change,
 )
-from app.branding import signin_look
+from app.branding import (
+    FAVICON, LOGO, Asset, UploadRejected, asset_url, branding_logo, current_asset,
+    favicon_links, remove_asset, save_asset, signin_look,
+)
 from app.config import Settings, get_settings
 from app.notify.channels import (
     DEFAULT_EVENTS, EVENTS, Channel, ChannelError, ChannelStore,
@@ -150,6 +153,16 @@ SETTINGS_FLASH = {
     "digest_nothing": ("Digest skipped – nothing to report", "ok"),
     "digest_unconfigured": ("Digest skipped – no channel gets the digest", "ok"),
     "digest_failed": ("The digest could not be sent – check the server logs", "error"),
+    "logo_saved": ("Logo saved", "ok"),
+    "logo_reset": ("Now using the default logo", "ok"),
+    "favicon_saved": ("Favicon saved", "ok"),
+    "favicon_reset": ("Now using the default icon", "ok"),
+}
+
+# Uploaded logo and favicon: served from this origin, so never sniffed, never run.
+BRANDING_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
 }
 
 # Every reason a send can fail with, by position: the test result travels in the redirect as
@@ -653,6 +666,8 @@ def create_app(
         nav_counts=nav_counts,
         server_name=app.state.settings.server_name,
         signin_look=lambda: signin_look(app.state.settings),
+        branding_logo=lambda: branding_logo(app.state.settings.data_dir),
+        favicon_links=lambda: favicon_links(app.state.settings.data_dir),
         app_version=__version__,
         static_url=static_url,
         current_year=lambda: datetime.now(ZoneInfo(app.state.settings.tz)).year,
@@ -1295,7 +1310,7 @@ def create_app(
         request: Request, user: User, status_code: int = 200, *, msg: str = "",
         section: str | None = None, submitted=None, errors=None,
         registry_form=None, registry_error=None, group_form=None, group_error=None,
-        flash=None,
+        branding_error=None, flash=None,
     ):
         service = app.state.settings_service
         fields = {key: settings_fields(
@@ -1316,6 +1331,8 @@ def create_app(
             group_roles=MAPPABLE_ROLES,
             group_form=group_form or {"group_id": "", "role": "viewer"},
             group_error=group_error,
+            branding_error=branding_error,
+            favicon_url=asset_url(app.state.settings.data_dir, FAVICON),
             channels=channel_rows(),
             channels_unreadable=app.state.channels.unreadable,
             providers=PROVIDERS,
@@ -1581,6 +1598,63 @@ def create_app(
         if len(kept) != len(mappings):
             service.save_group_mappings(kept, user.email, f"Group {gid} role removed")
         return _redirect("/settings?msg=group_removed#signin")
+
+    async def branding_upload(request: Request, user: User, asset: Asset):
+        # verify_csrf has already parsed the form; the file is read once, and never past the cap.
+        upload = (await request.form()).get("file")
+        data = b""
+        if upload is not None and not isinstance(upload, str):
+            data = await upload.read(asset.max_bytes + 1)
+        try:
+            save_asset(app.state.settings.data_dir, asset, data)
+        except UploadRejected as exc:  # fixed messages only
+            return render_settings(request, user, 400, section="branding",
+                                   branding_error=(asset.name, str(exc)))
+        store.add_audit(user.email, "settings", f"Branding: {asset.name} replaced")
+        return _redirect(f"/settings?msg={asset.name}_saved#branding")
+
+    def branding_reset(user: User, asset: Asset):
+        remove_asset(app.state.settings.data_dir, asset)
+        store.add_audit(user.email, "settings", f"Branding: {asset.name} reset")
+        return _redirect(f"/settings?msg={asset.name}_reset#branding")
+
+    @app.post("/settings/branding/logo", dependencies=[Depends(verify_csrf)])
+    async def settings_logo(request: Request, user: User = Depends(require_role(Role.ADMIN))):
+        return await branding_upload(request, user, LOGO)
+
+    @app.post("/settings/branding/logo/reset", dependencies=[Depends(verify_csrf)])
+    async def settings_logo_reset(user: User = Depends(require_role(Role.ADMIN))):
+        return branding_reset(user, LOGO)
+
+    @app.post("/settings/branding/favicon", dependencies=[Depends(verify_csrf)])
+    async def settings_favicon(request: Request, user: User = Depends(require_role(Role.ADMIN))):
+        return await branding_upload(request, user, FAVICON)
+
+    @app.post("/settings/branding/favicon/reset", dependencies=[Depends(verify_csrf)])
+    async def settings_favicon_reset(user: User = Depends(require_role(Role.ADMIN))):
+        return branding_reset(user, FAVICON)
+
+    def branding_file(request: Request, asset: Asset) -> Response:
+        """Public (the sign-in page needs them); 404 with no upload, 304 when unchanged."""
+        found = current_asset(app.state.settings.data_dir, asset)
+        if found is None:
+            raise HTTPException(status_code=404, headers=BRANDING_HEADERS)
+        media_type, version, data = found
+        etag = f'"{version}"'
+        headers = {**BRANDING_HEADERS, "Cache-Control": "no-cache", "ETag": etag}
+        sent = [t.strip().removeprefix("W/")
+                for t in request.headers.get("if-none-match", "").split(",")]
+        if etag in sent or "*" in sent:
+            return Response(status_code=304, headers=headers)
+        return Response(data, media_type=media_type, headers=headers)
+
+    @app.get("/branding/logo", include_in_schema=False)
+    async def branding_logo_file(request: Request):
+        return branding_file(request, LOGO)
+
+    @app.get("/branding/favicon", include_in_schema=False)
+    async def branding_favicon_file(request: Request):
+        return branding_file(request, FAVICON)
 
     @app.post("/settings/{section}", dependencies=[Depends(verify_csrf)])
     async def settings_save(
