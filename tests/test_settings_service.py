@@ -416,3 +416,88 @@ def test_prefetch_settings_defaults_and_bounds(settings, tmp_path):
     s.save("checking", {**CHECKING, "prefetch_updates": "", "unused_images_warn_gb": "0"}, "me")
     eff = s.effective()
     assert eff.prefetch_updates is False and eff.unused_images_warn_gb == 0
+
+
+# --- branding ------------------------------------------------------------------------
+
+def _branding(**over):
+    from app.settings_service import FIELDS
+    form = {f.name: "" for f in FIELDS if f.section == "branding"}
+    form.update({"signin_bg": "#0b1220", "signin_colour_1": "#2496ed", "signin_colour_2": "#38bdf8",
+                 "signin_colour_2_at": "50", "signin_colour_3": "#2dd4bf",
+                 "signin_headline_1": "One", "signin_headline_2": "Two",
+                 "signin_tagline": "Line", "signin_footer": "Foot"})
+    form.update(over)
+    return form
+
+
+def test_colour_field_lowercases(settings, tmp_path):
+    s = svc(settings, tmp_path)
+    s.save("branding", _branding(signin_colour_1="#ABC123"), "me")
+    assert s.effective().signin_colour_1 == "#abc123"
+
+
+@pytest.mark.parametrize("bad", ["red", "#abc", "#abc1234", "#000;background:url(x)", "url(x)"])
+def test_colour_field_rejects(settings, tmp_path, bad):
+    with pytest.raises(SettingsError) as exc:
+        svc(settings, tmp_path).save("branding", _branding(signin_colour_1=bad), "me")
+    assert "signin_colour_1" in exc.value.errors
+
+
+def test_optional_middle_colour_may_be_blank(settings, tmp_path):
+    s = svc(settings, tmp_path)
+    s.save("branding", _branding(signin_colour_2=""), "me")
+    assert s.effective().signin_colour_2 is None
+    with pytest.raises(SettingsError) as exc:
+        s.save("branding", _branding(signin_colour_1=""), "me")
+    assert "signin_colour_1" in exc.value.errors
+
+
+@pytest.mark.parametrize("value,ok", [("0", False), ("100", False), ("1", True), ("45", True), ("99", True)])
+def test_middle_position_bounds(settings, tmp_path, value, ok):
+    s = svc(settings, tmp_path)
+    if ok:
+        s.save("branding", _branding(signin_colour_2_at=value), "me")
+        assert s.effective().signin_colour_2_at == int(value)
+    else:
+        with pytest.raises(SettingsError) as exc:
+            s.save("branding", _branding(signin_colour_2_at=value), "me")
+        assert "signin_colour_2_at" in exc.value.errors
+
+
+def test_tagline_at_most_two_lines(settings, tmp_path):
+    s = svc(settings, tmp_path)
+    s.save("branding", _branding(signin_tagline="a\nb"), "me")
+    assert s.effective().signin_tagline == ["a", "b"]
+    s.save("branding", _branding(signin_tagline="a\n\n  \nb\n"), "me")
+    assert s.effective().signin_tagline == ["a", "b"]
+    assert s.form_values("branding")["signin_tagline"] == "a\nb"
+    for bad in ("a\nb\nc", ""):
+        with pytest.raises(SettingsError) as exc:
+            s.save("branding", _branding(signin_tagline=bad), "me")
+        assert "signin_tagline" in exc.value.errors
+
+
+def test_branding_fields_are_never_locked_by_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("SIGNIN_BG", "#ffffff")
+    base = Settings(_env_file=None)
+    assert svc(base, tmp_path).locked("signin_bg") is None
+
+
+def test_blank_footer_clears(settings, tmp_path):
+    s = svc(settings, tmp_path)
+    s.save("branding", _branding(signin_footer=""), "me")
+    assert s.effective().signin_footer is None
+
+
+def test_default_name(monkeypatch):
+    monkeypatch.delenv("SERVER_NAME", raising=False)
+    base = Settings(_env_file=None)
+    assert base.server_name == "DOWO Docker Manager"
+    assert base.signin_footer == "DOWO Docker Manager"
+
+
+def test_branding_section_after_signin():
+    from app.settings_service import SECTIONS
+    keys = list(SECTIONS)
+    assert keys[keys.index("signin") + 1] == "branding"

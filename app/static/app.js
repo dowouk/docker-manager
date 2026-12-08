@@ -489,7 +489,22 @@
     schedule();
   }
 
+  // Settings: a colour picker beside each colour text box, kept in step both ways. Only the
+  // text box has a name, so only it is posted.
+  function initColours() {
+    Array.prototype.forEach.call(document.querySelectorAll("input[data-colour-for]"), function (picker) {
+      var text = document.getElementById(picker.getAttribute("data-colour-for"));
+      if (!text) return;
+      var hex = /^#[0-9a-fA-F]{6}$/;
+      picker.addEventListener("input", function () { text.value = picker.value; });
+      text.addEventListener("input", function () {
+        if (hex.test(text.value)) picker.value = text.value.toLowerCase();
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    initColours();
     initServerStats();
     initSettingsNav();
     initSchedules();

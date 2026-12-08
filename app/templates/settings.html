@@ -65,8 +65,13 @@
         <select class="input" id="f-{{ f.name }}" name="{{ f.name }}"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">
           {% for val, text in f.choices %}<option value="{{ val }}"{% if val == f.value %} selected{% endif %}>{{ text }}</option>{% endfor %}
         </select>
-        {% elif f.kind == "path_list" %}
-        <textarea class="input" id="f-{{ f.name }}" name="{{ f.name }}" rows="4" autocomplete="off" spellcheck="false"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">{{ f.value }}</textarea>
+        {% elif f.kind == "path_list" or f.kind == "lines" %}
+        <textarea class="input" id="f-{{ f.name }}" name="{{ f.name }}" rows="{{ 2 if f.kind == 'lines' else 4 }}" autocomplete="off" spellcheck="false"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">{{ f.value }}</textarea>
+        {% elif f.kind == "colour" %}
+        <div class="colour-field">
+          <input class="input mono input-short" id="f-{{ f.name }}" name="{{ f.name }}" type="text" autocomplete="off" spellcheck="false" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="{{ f.value }}"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">
+          <input type="color" aria-hidden="true" tabindex="-1" data-colour-for="f-{{ f.name }}" value="{{ f.value if f.value else '#000000' }}"{% if f.locked %} disabled{% endif %}>
+        </div>
         {% else %}
         <input class="input" id="f-{{ f.name }}" name="{{ f.name }}"
           {% if f.kind == "secret" %}type="password" autocomplete="new-password" value=""

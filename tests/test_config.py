@@ -30,7 +30,7 @@ def test_session_secret_optional(monkeypatch, settings):
 
 def test_server_name_default(monkeypatch, settings):
     monkeypatch.delenv("SERVER_NAME")
-    assert Settings(_env_file=None).server_name == "Docker Manager"
+    assert Settings(_env_file=None).server_name == "DOWO Docker Manager"
 
 
 def test_registry_auth_file_not_docker_config(monkeypatch, settings):

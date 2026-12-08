@@ -7,11 +7,15 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 log = logging.getLogger(__name__)
 
+# Sign-in page colour defaults, shared with the branding code (which must not import from here the other way).
+SIGNIN_COLOUR_DEFAULTS = {"signin_bg": "#0b1220", "signin_colour_1": "#2496ed",
+                          "signin_colour_2": "#38bdf8", "signin_colour_3": "#2dd4bf"}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    server_name: str = "Docker Manager"
+    server_name: str = "DOWO Docker Manager"
     public_url: str | None = None
     azure_tenant_id: str | None = None
     azure_client_id: str | None = None
@@ -47,12 +51,30 @@ class Settings(BaseSettings):
     layout_allowlist: Annotated[list[str], NoDecode] = []
     prefetch_updates: bool = True
     unused_images_warn_gb: float = 10
+    # Branding options: set from the settings page, not the environment
+    signin_bg: str = SIGNIN_COLOUR_DEFAULTS["signin_bg"]
+    signin_colour_1: str = SIGNIN_COLOUR_DEFAULTS["signin_colour_1"]
+    signin_colour_2: str | None = SIGNIN_COLOUR_DEFAULTS["signin_colour_2"]
+    signin_colour_2_at: int = 50
+    signin_colour_3: str = SIGNIN_COLOUR_DEFAULTS["signin_colour_3"]
+    signin_headline_1: str = "Every container."
+    signin_headline_2: str = "Always up to date."
+    signin_tagline: Annotated[list[str], NoDecode] = [
+        "Updates for this server, in one place.", "What's new, what changed and what's next."]
+    signin_footer: str | None = "DOWO Docker Manager"
 
     @field_validator("allowed_emails", "digest_to", "layout_allowlist", mode="before")
     @classmethod
     def _split_commas(cls, value):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("signin_tagline", mode="before")
+    @classmethod
+    def _split_lines(cls, value):
+        if isinstance(value, str):
+            return [line.strip() for line in value.splitlines() if line.strip()]
         return value
 
     @field_validator("default_role", mode="after")

@@ -384,6 +384,9 @@ table.data { width: 100%; border-collapse: collapse; }
 .day-group { display: flex; gap: 6px; flex-wrap: wrap; }
 .choice.day { min-width: 64px; justify-content: center; }
 .schedule-time { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.colour-field { display: flex; align-items: center; gap: 10px; }
+.colour-field .input-short { width: 9rem; }
+.colour-field input[type="color"] { width: 2.5rem; height: 2.25rem; padding: 2px; border: 1px solid var(--border, #888); border-radius: 6px; background: transparent; cursor: pointer; }
 .schedule-time label { font-weight: 500; color: var(--fg-strong); }
 .schedule-js [data-mode][hidden] { display: none; }
 .choice:has(input:disabled) { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }

@@ -330,3 +330,12 @@ def test_custom_digest_schedule_opens_in_custom_mode(client, app):
     html = client.get("/settings").text
     assert 'name="digest_schedule_mode" value="custom" checked' in html
     assert 'value="0 8 1 * *"' in html
+
+
+def test_branding_card_renders_colour_and_lines_fields(client):
+    html = client.get("/settings").text
+    assert 'id="branding"' in html
+    assert 'pattern="#[0-9a-fA-F]{6}"' in html
+    assert 'data-colour-for="f-signin_bg"' in html
+    assert 'name="signin_bg"' in html and html.count('name="signin_bg"') == 1
+    assert 'rows="2"' in html and 'name="signin_tagline"' in html

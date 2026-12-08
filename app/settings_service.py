@@ -22,7 +22,10 @@ UI_ONLY = frozenset({"local_sign_in", "hide_local_for_non_admins", "gravatar",
                      "require_totp_admins", "default_role", "check_on_startup",
                      "random_delay_minutes", "heartbeat_url", "layout_check",
                      "named_volumes_allowed", "layout_allowlist",
-                     "prefetch_updates", "unused_images_warn_gb"})
+                     "prefetch_updates", "unused_images_warn_gb",
+                     "signin_bg", "signin_colour_1", "signin_colour_2", "signin_colour_2_at",
+                     "signin_colour_3", "signin_headline_1", "signin_headline_2",
+                     "signin_tagline", "signin_footer"})
 MAX_ALLOWLIST = 50
 MAX_HEARTBEAT_URL = 2000
 LOCAL_OFF_MESSAGE = "Turn on Microsoft sign-in first, or you won't be able to sign in"
@@ -37,15 +40,16 @@ class Field:
     label: str
     section: str
     kind: Literal["text", "int", "float", "bool", "email", "email_list",
-                  "cron", "tz", "path", "path_list", "secret", "choice"]
+                  "cron", "tz", "path", "path_list", "secret", "choice",
+                  "colour", "lines"]
     help: str = ""
     minimum: float | None = None
     maximum: float | None = None
     choices: tuple[tuple[str, str], ...] = ()
-    optional: bool = False  # text only: blank clears the value instead of being an error
+    optional: bool = False  # text and colour only: blank clears the value instead of being an error
 
 
-SECTIONS = {"general": "General", "signin": "Sign-in", "checking": "Checking",
+SECTIONS = {"general": "General", "signin": "Sign-in", "branding": "Branding", "checking": "Checking",
             "digest": "Weekly digest"}
 
 FIELDS: list[Field] = [
@@ -76,6 +80,21 @@ FIELDS: list[Field] = [
           "From your Microsoft Entra app registration.", optional=True),
     Field("azure_client_secret", "Client secret", "signin", "secret",
           "Leave blank to keep the saved one."),
+    Field("signin_bg", "Background", "branding", "colour",
+          "The dark panel behind the logo and headline."),
+    Field("signin_colour_1", "Gradient start", "branding", "colour",
+          "Also the glow at the top right."),
+    Field("signin_colour_2", "Gradient middle (optional)", "branding", "colour",
+          "Leave blank for a two-colour gradient.", optional=True),
+    Field("signin_colour_2_at", "Middle colour position (%)", "branding", "int", "", 1, 99),
+    Field("signin_colour_3", "Gradient end", "branding", "colour",
+          "Also the glow at the bottom left."),
+    Field("signin_headline_1", "Headline, first line", "branding", "text"),
+    Field("signin_headline_2", "Headline, second line (in the gradient)", "branding", "text"),
+    Field("signin_tagline", "Strapline", "branding", "lines",
+          "Up to two lines, one under the other."),
+    Field("signin_footer", "Footer text", "branding", "text",
+          "Shown at the foot of the panel. Leave blank to hide it.", optional=True),
     Field("check_interval_hours", "Check every (hours)", "checking", "float",
           "How often the dashboard looks for newer images.", 0.25, 168),
     Field("health_timeout_seconds", "Health check timeout (seconds)", "checking", "float",
@@ -154,6 +173,8 @@ WEEKDAYS = (("mon", "Mon"), ("tue", "Tue"), ("wed", "Wed"), ("thu", "Thu"),
 _DAY_PLURALS = {"mon": "Mondays", "tue": "Tuesdays", "wed": "Wednesdays", "thu": "Thursdays",
                 "fri": "Fridays", "sat": "Saturdays", "sun": "Sundays"}
 _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+MAX_TAGLINE_LINES = 2
 
 
 def schedule_picker(schedule: str) -> dict | None:
@@ -270,6 +291,21 @@ def _parse(field: Field, raw: str, current=None):
         if not all(os.path.isabs(i) and "\0" not in i for i in items):
             raise ValueError("Enter full paths starting with /, one per line")
         return list(dict.fromkeys(items))
+    if kind == "colour":
+        if not raw:
+            if field.optional:
+                return None
+            raise ValueError("Enter a colour")
+        if not _COLOUR.fullmatch(raw):
+            raise ValueError("Use a colour like #2496ed")
+        return raw.lower()
+    if kind == "lines":
+        items = [line.strip() for line in raw.splitlines() if line.strip()]
+        if not items:
+            raise ValueError("Enter a value")
+        if len(items) > MAX_TAGLINE_LINES:
+            raise ValueError("Use at most two lines")
+        return items
     if kind == "cron":
         from app.scheduler import digest_trigger  # scheduler imports app.main
 
@@ -299,7 +335,7 @@ def _form_string(field: Field, value) -> str:
     if value is None:
         return ""
     if isinstance(value, list):
-        return "\n".join(value) if field.kind == "path_list" else ", ".join(value)
+        return "\n".join(value) if field.kind in ("path_list", "lines") else ", ".join(value)
     if isinstance(value, float):
         return f"{value:g}"
     return str(value)
