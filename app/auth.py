@@ -17,7 +17,7 @@ from app.roles import Role
 from app.sessions import ServerSessionMiddleware, SessionStore
 from app.users import UserRecord, UserStore
 
-_PUBLIC_PREFIXES = ("/auth/", "/static/")
+_PUBLIC_PREFIXES = ("/auth/", "/static/", "/branding/")
 SIGNED_OUT_URL = "/auth/login?msg=signed_out"
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -134,8 +134,14 @@ class AuthGuardMiddleware:
             return
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         accept = headers.get(b"accept", b"").decode("latin-1").lower()
-        if scope["method"] in ("GET", "HEAD") and "text/html" in accept:
-            response: Response = RedirectResponse(location, status_code=302)
+        if "text/html" in accept:
+            # A browser navigation or form post: send it somewhere useful, not JSON.
+            if scope["method"] in ("GET", "HEAD"):
+                response: Response = RedirectResponse(location, status_code=302)
+            else:
+                if location == "/auth/login" and status == 401:
+                    location = "/auth/login?msg=expired"  # the session ran out mid-form
+                response = RedirectResponse(location, status_code=303)
         elif status == 403:
             response = JSONResponse(
                 {"detail": detail or "Your account is waiting for approval"}, status_code=403)
@@ -165,6 +171,14 @@ def require_role(minimum: Role) -> Callable[[Request], User]:
     return dependency
 
 
+class CsrfRefused(Exception):
+    """A state-changing request without a valid CSRF token."""
+
+    def __init__(self, signed_in_session: bool):
+        super().__init__("Invalid or missing CSRF token")
+        self.signed_in_session = signed_in_session
+
+
 def csrf_token(request: Request) -> str:
     token = request.session.get("csrf")
     if not token:
@@ -191,7 +205,7 @@ async def verify_csrf(request: Request) -> None:
         or not supplied
         or not secrets.compare_digest(supplied.encode(), str(expected).encode())
     ):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
+        raise CsrfRefused(signed_in_session=request.session.get("user_id") is not None)
 
 
 _PAGE = (
@@ -242,10 +256,20 @@ def _finish_setup(app: FastAPI, sessions: SessionStore,
             return RedirectResponse("/", status_code=302)
         return HTMLResponse(_PENDING_PAGE.format(csrf=csrf_token(request)))
 
+    @app.exception_handler(CsrfRefused)
+    async def csrf_refused(request: Request, exc: CsrfRefused):
+        if "text/html" in request.headers.get("accept", "").lower():
+            if not exc.signed_in_session:
+                # The session ran out (or never had a token): back to sign in with a note.
+                return RedirectResponse("/auth/login?msg=expired", status_code=303)
+            return _page("That form had expired",
+                         "That form had expired - go back, reload the page and try again.", 403)
+        return JSONResponse({"detail": "Invalid or missing CSRF token"}, status_code=403)
+
     @app.exception_handler(RoleDenied)
     async def role_denied(request: Request, exc: RoleDenied):
         accept = request.headers.get("accept", "").lower()
-        if request.method in ("GET", "HEAD") and "text/html" in accept:
+        if "text/html" in accept:
             return _page("You don't have permission to do that",
                          "Ask an Admin if you need access. <a href=\"/\">Back to the dashboard</a>.",
                          403)

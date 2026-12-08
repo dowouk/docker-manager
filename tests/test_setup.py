@@ -192,6 +192,9 @@ def test_weak_or_mismatched_password_rejected(app, client, tmp_path):
     assert create_admin(client, password="short", confirm_password="short").status_code == 400
     assert create_admin(client, confirm_password="different one here").status_code == 400
     assert create_admin(client, email="not-an-email").status_code == 400
+    common = create_admin(client, password="masterbating", confirm_password="masterbating")
+    assert common.status_code == 400 and "That password is too common - choose another" in common.text
+    assert "–" not in common.text
     assert app.state.users.count() == 0 and app.state.setup.is_open()
 
 
@@ -592,3 +595,17 @@ def test_non_guid_group_is_reported_not_silently_dropped(monkeypatch, tmp_path, 
         assert app.state.settings.default_role == "pending"
     finally:
         app.state.store.close()
+
+
+def test_setup_pages_use_the_branded_shell(client, tmp_path):
+    page = client.get("/setup")
+    assert '<main class="si-page"' in page.text and "<title>Set up - test-server</title>" in page.text
+    assert "–" not in page.text
+    enter_token(client, tmp_path)
+    admin = client.get("/setup/admin").text
+    assert '<main class="si-page"' in admin and 'class="si-ms"' in admin and "–" not in admin
+
+
+def test_closed_setup_message_has_no_en_dash():
+    from app.setup import CLOSED_MESSAGE
+    assert "–" not in CLOSED_MESSAGE

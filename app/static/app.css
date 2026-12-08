@@ -384,6 +384,12 @@ table.data { width: 100%; border-collapse: collapse; }
 .day-group { display: flex; gap: 6px; flex-wrap: wrap; }
 .choice.day { min-width: 64px; justify-content: center; }
 .schedule-time { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.colour-field { display: flex; align-items: center; gap: 10px; }
+.colour-field .input-short { width: 9rem; }
+.colour-field input[type="color"] { width: 2.5rem; height: 2.25rem; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; cursor: pointer; }
+.logo-preview { display: inline-block; margin: 0 0 12px; padding: 16px 20px; border-radius: 8px; background: var(--si-bg); }
+.logo-preview img { display: block; height: 44px; width: auto; max-width: 100%; }
+.favicon-preview { width: 32px; height: 32px; object-fit: contain; }
 .schedule-time label { font-weight: 500; color: var(--fg-strong); }
 .schedule-js [data-mode][hidden] { display: none; }
 .choice:has(input:disabled) { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
@@ -501,12 +507,101 @@ dialog form[method="dialog"] { margin-top: 12px; }
   .stats { grid-template-columns: 1fr; }
 }
 
+/* ---- Signed-out pages: the split branded layout --------------------------------
+   Sign in, setup, invite and two-step. Light only, whatever the system or saved theme: the
+   tokens the shared rules use are set back to their light values, and every colour here is
+   fixed. signin_look() puts --si-bg, --si-glow-1, --si-glow-3, --si-grad and --si-accent on
+   .si-page. Anton (SIL OFL – Anton-OFL.txt) and Satoshi (Fontshare FFL – Satoshi-FFL.txt). */
+@font-face { font-family: "Anton"; src: url("/static/Anton-Regular.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Satoshi"; src: url("/static/Satoshi-Variable.woff2") format("woff2");
+  font-weight: 300 900; font-style: normal; font-display: swap; }
+.si-body { color-scheme: light; background: #FFFFFF; color: #0F131F;
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f2f4f7; --line: #e3e5ec; --line-strong: #d6d8e1;
+  --fg: #0f131f; --fg-strong: #0f131f; --muted: #5b6275; --subtle: #5b6275; --mono-fg: #2f363e;
+  --link: #0f131f; --link-hover: #262c3e; --err: #c2410c; --err-text: #9a3412; --ok-text: #166534;
+  font: 500 15px/1.5 "Satoshi", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+.si-page { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh; min-height: 100dvh; }
+.si-page :focus-visible { outline: 2px solid var(--si-accent); outline-offset: 2px; }
+
+.si-panel { display: flex; flex-direction: column; padding: 34px 40px; color: #FFFFFF;
+  background: radial-gradient(circle at 85% 10%, var(--si-glow-1), transparent 45%),
+    radial-gradient(circle at 30% 120%, var(--si-glow-3), transparent 50%), var(--si-bg); }
+.si-logo-img { display: block; align-self: flex-start; height: 44px; width: auto; max-width: 100%; }
+.si-logo { display: flex; align-items: center; gap: 12px; align-self: flex-start; min-height: 44px;
+  font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+.si-logo-mark { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px;
+  border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+.si-big { margin: auto 0 .3em; color: inherit; font: 400 60px/.98 "Anton", Impact, sans-serif;
+  letter-spacing: normal; text-transform: uppercase; overflow-wrap: anywhere; }
+.si-grad { background: var(--si-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.si-tag { max-width: 40ch; margin: 0 0 auto; color: #C9CBE0; }
+.si-foot { margin: 28px 0 0; font-size: 12px; color: #8D90AE; }
+
+.si-side { display: flex; flex-direction: column; padding: 34px 40px; background: #FFFFFF; }
+.si-form { display: flex; flex-direction: column; gap: 16px; margin: auto; width: 100%; max-width: 340px;
+  text-align: center; }
+.si-form h1 { margin: 0 0 8px; color: #0F131F; font: 400 40px/1 "Anton", Impact, sans-serif;
+  letter-spacing: normal; text-transform: uppercase; }
+.si-form .lede { margin: 0; color: #5B6275; }
+.si-form .footnote { margin: 0; font-size: 13px; color: #5B6275; }
+.si-form a { color: #0F131F; }
+.si-form a:hover { color: #262C3E; }
+.si-form code { color: #2F363E; }
+.si-copy { margin: 0; text-align: center; font-size: 12px; color: #8D93A5; }
+.si-copy a { color: inherit; }
+.si-copy a:hover { color: #5B6275; }
+
+.si-ms { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 48px; padding: 0 20px;
+  border: 0; border-radius: 999px; background: #0F131F; color: #FFFFFF; font: 700 15px/1 "Satoshi", system-ui, sans-serif;
+  text-decoration: none; cursor: pointer; }
+.si-ms:hover, .si-form a.si-ms:hover { background: #262C3E; color: #FFFFFF; }
+.si-form a.si-ms { color: #FFFFFF; }
+.si-ms i { display: grid; grid-template-columns: 8px 8px; gap: 2px; }
+.si-ms b { display: block; width: 8px; height: 8px; }
+.si-ms b:nth-child(1) { background: #F25022; }
+.si-ms b:nth-child(2) { background: #7FBA00; }
+.si-ms b:nth-child(3) { background: #00A4EF; }
+.si-ms b:nth-child(4) { background: #FFB900; }
+.si-or { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 13px; color: #5B6275; }
+.si-or::before, .si-or::after { content: ""; flex: 1; height: 1px; background: #E3E5EC; }
+
+.si-form .auth-form { gap: 14px; text-align: left; }
+.si-form .field { gap: 6px; }
+.si-form .field > label { font-weight: 600; font-size: 13px; color: #0F131F; }
+.si-form .input { min-height: 38px; padding: 0 12px; border: 1px solid #D6D8E1; border-radius: 8px; background: #FFFFFF;
+  color: #0F131F; font: 500 14px/1.5 "Satoshi", system-ui, sans-serif; }
+.si-form .input:focus-visible { outline: 2px solid var(--si-accent); outline-offset: 1px; }
+.si-form .field-invalid .input { border-color: #C2410C; }
+.si-form .field-help, .si-form .field-error { font-size: 13px; color: #5B6275; }
+.si-form .field-error { color: #9A3412; font-weight: 600; }
+/* As the reference .wsx-btn, but 44 px high rather than 38: it is the page's main touch target. */
+.si-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 18px;
+  border: 1px solid #0F131F; border-radius: 999px; background: #0F131F; color: #FFFFFF;
+  font: 600 14px/1.4 "Satoshi", system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+.si-btn:hover, .si-form a.si-btn:hover { background: #262C3E; border-color: #262C3E; color: #FFFFFF; }
+.si-form a.si-btn { color: #FFFFFF; }
+.si-btn-quiet, .si-form a.si-btn-quiet { background: #FFFFFF; color: #0F131F; border-color: #E3E5EC; }
+.si-btn-quiet:hover, .si-form a.si-btn-quiet:hover { background: #FFFFFF; color: #0F131F; border-color: #0F131F; }
+
+.si-form .notice { padding: 10px 14px; border-radius: 8px; border: 1px solid #E3E5EC; background: #F2F4F7;
+  color: #0F131F; font-size: 14px; text-align: left; }
+.si-form .notice-ok { background: #E9F7EF; border-color: #BFE6CD; color: #166534; }
+.si-form .notice-error { background: #FDF0E8; border-color: #F6CDB4; color: #9A3412; }
+.si-form .auth-disclosure > summary { padding: 8px 0; color: #3B4256; font-weight: 600; font-size: 14px; cursor: pointer; }
+.si-form .auth-disclosure[open] > summary { margin-bottom: 8px; }
+
+@media (max-width: 799px) {
+  .si-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: auto; }
+  .si-panel { padding: 24px; }
+  .si-big { margin-top: 36px; font-size: 40px; }
+  .si-foot { display: none; }
+  .si-side { padding: 28px 24px; }
+  .si-form { margin: 12px auto 36px; }
+}
+
 /* ---- Sign-in and account forms ------------------------------------------------- */
-.auth-wrap { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 20px; padding: 24px 16px; }
-.auth-brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; color: var(--fg-strong); }
-.auth-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
-.auth-title { font-size: 24px; }
 .auth-form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
 .auth-disclosure > summary { cursor: pointer; color: var(--link); font-weight: 500; padding: 8px 0; }
 .auth-disclosure[open] > summary { margin-bottom: 12px; }

@@ -1115,10 +1115,12 @@ def test_footer_shows_copyright_link_and_version(client_for, seeded):
         assert f"© Copyright {datetime.now().year}" in footer
         assert '<a href="https://github.com/dowouk/docker-manager"' in footer and ">DOWO UK</a>" in footer
         assert f"v{app_pkg.__version__}" in footer
-    # The sign-in page (no one signed in) has it too.
+    # The sign-in page (no one signed in) has its own copyright line under the form.
     anon = c.__class__(c.app, base_url="https://testserver")
     page = anon.get("/auth/login").text
-    assert '<footer class="site-footer"' in page and f"v{app_pkg.__version__}" in page
+    copy = page[page.index('<p class="si-copy">'):]
+    assert '<a href="https://github.com/dowouk/docker-manager">DOWO UK</a>' in copy
+    assert f"v{app_pkg.__version__}" in copy and '<footer class="site-footer"' not in page
 
 
 def test_last_checked_is_in_the_page_not_the_header(client_for, seeded):

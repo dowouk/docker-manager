@@ -146,12 +146,26 @@ def test_sign_in_requires_csrf(app, client):
     assert r.status_code == 403
 
 
+def test_stale_sign_in_form_goes_back_to_sign_in_page(app, client):
+    add_user(app)
+    client.get("/auth/login")
+    r = client.post("/auth/login", data={"email": "ann@example.com", "password": PASSWORD,
+                                         "csrf_token": "old"},
+                    headers={"Accept": "text/html"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?msg=expired"
+
+
+def test_panel_headline_is_not_a_heading(client):
+    html = client.get("/auth/login").text
+    assert '<p class="si-big">' in html and "<h2" not in html
+
+
 def test_account_lock_after_five_failures_and_expiry(app, client, clock):
     add_user(app)
     for _ in range(5):
         assert login(client, password="wrong wrong wrong").status_code == 401
     r = login(client)  # correct, but locked
-    assert r.status_code == 429 and "Too many attempts – try again in 15 minutes." in r.text
+    assert r.status_code == 429 and "Too many attempts - try again in 15 minutes." in r.text
     assert "location" not in r.headers
     assert any("locked" in s.lower() for k, s in audit(app))
     # the same message for an email that doesn't exist, once it is locked too
@@ -214,7 +228,96 @@ def test_admin_sign_in_disclosure(app, client):
 def test_nothing_available_message(app, client, monkeypatch):
     set_flags(app, local_sign_in=False, azure_client_secret=None)
     r = client.get("/auth/login")
-    assert "Sign-in isn't set up – see the README (reset-admin)" in r.text
+    assert "Sign-in isn't set up - see the README (reset-admin)" in r.text
+
+
+# --- the branded layout --------------------------------------------------------------
+
+def test_microsoft_button_then_or_then_local_form(client):
+    html = client.get("/auth/login").text
+    ms, rule, email = html.index('class="si-ms"'), html.index('class="si-or"'), html.index('name="email"')
+    assert ms < rule < email
+    assert '<a class="si-ms" href="/auth/entra">' in html
+    assert html.count("<b></b>") == 4
+
+
+def test_local_only_has_no_microsoft_button_or_divider(app, client):
+    set_flags(app, azure_client_secret=None)
+    html = client.get("/auth/login").text
+    assert "si-ms" not in html and "si-or" not in html and 'name="email"' in html
+
+
+def test_admin_disclosure_has_no_divider(app, client):
+    set_flags(app, hide_local_for_non_admins=True)
+    html = client.get("/auth/login").text
+    assert '<details class="auth-disclosure"' in html and 'class="si-ms"' in html
+    assert "si-or" not in html
+
+
+def test_panel_and_footers(client):
+    html = client.get("/auth/login").text
+    assert '<main class="si-page" style="--si-bg:#0b1220;' in html
+    assert ('<p class="si-big">Every container.<br>'
+            '<span class="si-grad">Always up to date.</span></p>') in html
+    tag = re.search(r'<p class="si-tag">(.*?)</p>', html, re.S).group(1)
+    lines = tag.split("<br>")
+    assert len(lines) == 2 and all(line.strip() for line in lines)
+    assert re.search(r'<p class="si-foot">DOWO Docker Manager</p>', html)
+    copy = re.search(r'<p class="si-copy">(.*?)</p>', html, re.S).group(1)
+    assert copy.startswith("© ") and "DOWO UK" in copy
+
+
+def test_blank_footer_drops_the_panel_footer(app, client):
+    set_flags(app, signin_footer="")
+    html = client.get("/auth/login").text
+    assert "si-foot" not in html and 'class="si-copy"' in html
+
+
+def test_panel_shows_cube_and_server_name_without_an_upload(client):
+    html = client.get("/auth/login").text
+    panel = re.search(r'<section class="si-panel">(.*?)</section>', html, re.S).group(1)
+    assert "<svg" in panel and "test-server" in panel and "<img" not in panel
+
+
+def test_panel_shows_the_uploaded_logo(app, client, settings):
+    import os
+    folder = os.path.join(settings.data_dir, "branding")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "logo.svg"), "w") as f:
+        f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 1"/>')
+    html = client.get("/auth/login").text
+    panel = re.search(r'<section class="si-panel">(.*?)</section>', html, re.S).group(1)
+    assert '<img class="si-logo-img" src="/branding/logo?v=' in panel
+    assert 'alt="test-server"' in panel
+    assert ">test-server<" not in panel and "<svg" not in panel
+
+
+def test_title_and_light_only(client):
+    html = client.get("/auth/login").text
+    assert "<title>Sign in - test-server</title>" in html
+    assert '<html lang="en-GB" data-theme="light">' in html
+    assert '<meta name="color-scheme" content="light">' in html
+    assert 'href="/static/Anton-Regular.woff2" as="font"' in html
+    assert 'href="/static/Satoshi-Variable.woff2" as="font"' in html
+
+
+def test_signed_out_pages_have_no_en_dashes(app, client):
+    assert "–" not in client.get("/auth/login").text
+    add_user(app)
+    for _ in range(5):
+        login(client, password="wrong wrong wrong")
+    locked = login(client)
+    assert locked.status_code == 429 and "Too many attempts - try again" in locked.text
+    assert "–" not in locked.text
+    assert "–" not in client.get("/auth/invite/not-a-token").text
+    bob = app.state.users.create("local", "bob@example.com", "Bob", Role.VIEWER.value)
+    invite = client.get(f"/auth/invite/{app.state.users.create_invite(bob.id)}")
+    assert 'name="new_password"' in invite.text and "–" not in invite.text
+    add_user(app, email="tia@example.com", totp_on=True)
+    assert login(client, email="tia@example.com").headers["location"] == "/auth/totp"
+    two_step = client.get("/auth/totp")
+    assert 'name="code"' in two_step.text and "–" not in two_step.text
+    assert 'class="si-page"' in two_step.text
 
 
 def test_entra_off_hides_microsoft_button(app, client):
@@ -575,6 +678,12 @@ def test_signing_out_lands_on_the_sign_in_page_with_a_note(app, client):
     assert "You have been signed out" in page.text
     assert 'name="password"' in page.text  # the normal sign-in form, styled
     assert "You have been signed out" not in client.get("/auth/login").text
+
+
+def test_expired_note_shows_on_the_sign_in_page(client):
+    page = client.get("/auth/login?msg=expired")
+    assert page.status_code == 200
+    assert "Your session has expired - sign in again." in page.text
 
 
 def test_sign_in_note_is_never_reflected(client):

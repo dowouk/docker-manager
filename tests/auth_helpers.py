@@ -74,6 +74,10 @@ EXPECTED_AUTH_ROUTES = {
 }
 
 
+# The public uploaded logo and favicon: nothing else may live under /branding/.
+PUBLIC_BRANDING_ROUTES = {("/branding/logo", "GET"), ("/branding/favicon", "GET")}
+
+
 # What setup_auth alone registers (test apps that don't go through create_app).
 BARE_AUTH_ROUTES = EXPECTED_AUTH_ROUTES - {
     ("/auth/entra", "GET"), ("/auth/callback", "GET"),
@@ -83,15 +87,17 @@ BARE_AUTH_ROUTES = EXPECTED_AUTH_ROUTES - {
 
 
 def assert_all_routes_guarded(app: FastAPI, expected_auth: set | None = None) -> None:
-    """Every route outside /auth/, /static/ and /healthz must refuse anonymous requests.
+    """Every route outside /auth/, /static/, /branding/ and /healthz must refuse anonymous requests.
 
     /healthz must answer 200/503 and never redirect; /setup* is skipped only while
     ``app.state.setup.is_open()`` is true.
 
     Also asserts the /auth/* route set is exactly the expected one, so a stray
-    route under the public prefix cannot become public unnoticed.
+    route under the public prefix cannot become public unnoticed; likewise /branding/ may
+    only hold the two public image routes.
     """
     auth_routes: set[tuple[str, str]] = set()
+    branding_routes: set[tuple[str, str]] = set()
     checked = 0
     setup_open = bool(getattr(getattr(app.state, "setup", None), "is_open", lambda: False)())
     for route in app.routes:
@@ -103,6 +109,11 @@ def assert_all_routes_guarded(app: FastAPI, expected_auth: set | None = None) ->
             for method in getattr(route, "methods", None) or {"WS"}:
                 if method not in ("HEAD", "OPTIONS"):
                     auth_routes.add((path, method))
+            continue
+        if norm.startswith("/branding/"):
+            for method in getattr(route, "methods", None) or {"WS"}:
+                if method not in ("HEAD", "OPTIONS"):
+                    branding_routes.add((path, method))
             continue
         if norm.startswith("/static/"):
             assert isinstance(route, Mount) and isinstance(route.app, StaticFiles), (
@@ -138,13 +149,18 @@ def assert_all_routes_guarded(app: FastAPI, expected_auth: set | None = None) ->
             for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                 for accept in ("text/html", "application/json", "text/event-stream"):
                     r = c.request(method, concrete, headers={"Accept": accept})
-                    assert r.status_code in (302, 401), (
+                    # An HTML navigation is redirected: 302 for GET, 303 for a form post.
+                    redirect = 302 if method == "GET" else 303
+                    assert r.status_code in (redirect, 401), (
                         f"{method} {concrete} ({accept}) returned {r.status_code} unauthenticated"
                     )
-                    if r.status_code == 302:
-                        assert r.headers["location"] == ("/setup" if setup_open else "/auth/login")
+                    if r.status_code == redirect:
+                        wanted = "/setup" if setup_open else (
+                            "/auth/login" if method == "GET" else "/auth/login?msg=expired")
+                        assert r.headers["location"] == wanted
         checked += 1
     assert auth_routes == (EXPECTED_AUTH_ROUTES if expected_auth is None else expected_auth), f"unexpected /auth routes: {auth_routes}"
+    assert branding_routes <= PUBLIC_BRANDING_ROUTES, f"unexpected /branding routes: {branding_routes}"
     assert checked, "no routes were checked"
 
 

@@ -65,8 +65,13 @@
         <select class="input" id="f-{{ f.name }}" name="{{ f.name }}"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">
           {% for val, text in f.choices %}<option value="{{ val }}"{% if val == f.value %} selected{% endif %}>{{ text }}</option>{% endfor %}
         </select>
-        {% elif f.kind == "path_list" %}
-        <textarea class="input" id="f-{{ f.name }}" name="{{ f.name }}" rows="4" autocomplete="off" spellcheck="false"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">{{ f.value }}</textarea>
+        {% elif f.kind == "path_list" or f.kind == "lines" %}
+        <textarea class="input" id="f-{{ f.name }}" name="{{ f.name }}" rows="{{ 2 if f.kind == 'lines' else 4 }}" autocomplete="off" spellcheck="false"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">{{ f.value }}</textarea>
+        {% elif f.kind == "colour" %}
+        <div class="colour-field">
+          <input class="input mono input-short" id="f-{{ f.name }}" name="{{ f.name }}" type="text" autocomplete="off" spellcheck="false" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="{{ f.value }}"{% if f.locked %} disabled{% endif %}{% if f.error %} aria-invalid="true"{% endif %} aria-describedby="h-{{ f.name }}">
+          <input type="color" aria-hidden="true" tabindex="-1" data-colour-for="f-{{ f.name }}" value="{{ f.value if f.value else '#000000' }}"{% if f.locked %} disabled{% endif %}>
+        </div>
         {% else %}
         <input class="input" id="f-{{ f.name }}" name="{{ f.name }}"
           {% if f.kind == "secret" %}type="password" autocomplete="new-password" value=""
@@ -99,6 +104,51 @@
     </form>
     {% else %}
     <p class="field-help">No notification channel gets the weekly digest yet – tick "Weekly digest" on a channel below.</p>
+    {% endif %}
+    {% endif %}
+    {% if key == "branding" %}
+    {% set logo = branding_logo() %}
+    {% set logo_error = branding_error[1] if branding_error and branding_error[0] == "logo" else none %}
+    {% set favicon_error = branding_error[1] if branding_error and branding_error[0] == "favicon" else none %}
+    <h3 class="subhead" id="logo-title">Logo</h3>
+    {% if logo %}<div class="logo-preview" style="{{ signin_look().style }}"><img src="{{ logo }}" alt="The uploaded logo"></div>{% endif %}
+    <form method="post" action="/settings/branding/logo" enctype="multipart/form-data" class="settings-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="field{% if logo_error %} field-invalid{% endif %}">
+        <label for="f-logo-file">Logo file</label>
+        <input class="input" id="f-logo-file" name="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"{% if logo_error %} aria-invalid="true"{% endif %} aria-describedby="h-logo-file">
+        {% if logo_error %}<p class="field-error" role="alert">{{ logo_error }}</p>{% endif %}
+        <p class="field-help" id="h-logo-file">Shown at the top left of the sign-in panel, 44 px high. The panel is dark, so a white or light logo works best. PNG, JPEG, WebP or SVG, up to 512 KB.</p>
+      </div>
+      <div class="card-actions">
+        <button type="submit" class="button button-accent">Upload logo</button>
+      </div>
+    </form>
+    {% if logo %}
+    <form method="post" action="/settings/branding/logo/reset" class="settings-test">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button type="submit" class="button button-quiet button-small">Use the default logo</button>
+    </form>
+    {% endif %}
+    <h3 class="subhead" id="favicon-title">Favicon</h3>
+    <form method="post" action="/settings/branding/favicon" enctype="multipart/form-data" class="settings-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="field{% if favicon_error %} field-invalid{% endif %}">
+        <label for="f-favicon-file">Favicon file</label>
+        <input class="input" id="f-favicon-file" name="file" type="file" accept=".png,.ico,.svg,image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml"{% if favicon_error %} aria-invalid="true"{% endif %} aria-describedby="h-favicon-file">
+        {% if favicon_error %}<p class="field-error" role="alert">{{ favicon_error }}</p>{% endif %}
+        <p class="field-help" id="h-favicon-file">The icon in the browser tab, on every page. A 512 px square PNG works best. PNG, ICO or SVG, up to 256 KB.</p>
+      </div>
+      <div class="card-actions">
+        <button type="submit" class="button button-accent">Upload favicon</button>
+      </div>
+    </form>
+    {% if favicon_url %}
+    <form method="post" action="/settings/branding/favicon/reset" class="settings-test">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <img class="favicon-preview" src="{{ favicon_url }}" alt="The uploaded favicon" width="32" height="32">
+      <button type="submit" class="button button-quiet button-small">Use the default icon</button>
+    </form>
     {% endif %}
     {% endif %}
     {% if key == "signin" %}

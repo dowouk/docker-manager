@@ -55,6 +55,10 @@ ROUTE_ROLES: list[tuple[str, str, Role]] = [
     ("POST", "/settings/signin/test", Role.ADMIN),
     ("POST", "/settings/group-mappings", Role.ADMIN),
     ("POST", "/settings/group-mappings/1/delete", Role.ADMIN),
+    ("POST", "/settings/branding/logo", Role.ADMIN),
+    ("POST", "/settings/branding/logo/reset", Role.ADMIN),
+    ("POST", "/settings/branding/favicon", Role.ADMIN),
+    ("POST", "/settings/branding/favicon/reset", Role.ADMIN),
     ("POST", "/settings/1", Role.ADMIN),
     ("GET", "/pending", Role.PENDING),
     ("GET", "/account/password", Role.PENDING),
@@ -87,7 +91,7 @@ BELOW = {Role.VIEWER: Role.PENDING, Role.OPERATOR: Role.VIEWER, Role.ADMIN: Role
 
 def _is_public(path: str) -> bool:
     norm = path.rstrip("/") + "/"
-    return norm.startswith(("/auth/", "/static/", "/setup/")) or norm == "/healthz/"
+    return norm.startswith(("/auth/", "/static/", "/setup/", "/branding/")) or norm == "/healthz/"
 
 
 def _app_routes(app) -> set[tuple[str, str]]:
@@ -129,9 +133,14 @@ def test_route_minimum_role(app, method, path, minimum):
         return
     below = BELOW[minimum]
     with logged_in_client(app, below, follow_redirects=False) as c:
-        status = _send(c, method, path).status_code
+        r = _send(c, method, path)
+        status = r.status_code
     if below == Role.PENDING:  # the guard keeps pending users on /pending
         assert status in (302, 303, 403), f"{method} {path} gave {status} to a pending user"
+    elif r.headers.get("location") == "/account/password":
+        # The admin call above reset user 1's password, so the guard now sends this
+        # user (also id 1) to finish setting up their account – still no access.
+        assert status == 303
     else:
         assert status == 403, f"{method} {path} gave {status} to {below}"
 

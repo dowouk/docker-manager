@@ -120,3 +120,10 @@ def test_version_matches_the_changelog():
     import app
     top = re.search(r"^## \[(\d+\.\d+\.\d+)\]", open(ROOT / "CHANGELOG.md").read(), re.M).group(1)
     assert app.__version__ == top
+
+
+def test_sign_in_fonts_and_licences_ship():
+    static = ROOT / "app" / "static"
+    for name in ("Anton-Regular.woff2", "Anton-OFL.txt", "Satoshi-FFL.txt"):
+        assert (static / name).is_file(), name
+    assert list(static.glob("Satoshi-*.woff2"))
