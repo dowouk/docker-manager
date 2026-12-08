@@ -7,7 +7,7 @@ Date: 2026-12-08
 Two things, asked for together:
 
 1. **Expired sessions land on the sign-in page.** Today, when a session has run out and someone submits a form (for example Check now on the Updates page), the browser shows the raw JSON `{"detail":"Not signed in"}`. They should be taken to the sign-in page instead.
-2. **The sign-in page follows the DOWO sign-in design** (the "Sign-in screen" in `../dowo-branding`, `web.signin` in its `brand.json` and `_signin_mock` in `page_sections.py`), and because Docker Manager is a public repo used by people other than DOWO, its look can be changed from Docker Manager's own Settings: colours, logo and text. Docker Manager has its own default look, separate from DOWO's brand. Nothing DOWO-specific (no DOWO theme, colours or logo) ships in the image beyond the existing footer credit. DOWO's own deployment sets DOWO Group's colours and uploads its logo by hand.
+2. **The sign-in page follows the DOWO sign-in design** (the "Sign-in screen" in `../dowo-branding`, `web.signin` in its `brand.json` and `_signin_mock` in `page_sections.py`), and because Docker Manager is a public repo used by people other than DOWO, its look can be changed from Docker Manager's own Settings: colours, logo and text. Admins can also replace the favicon (the browser tab icon) across the whole dashboard. Docker Manager has its own default look, separate from DOWO's brand. Nothing DOWO-specific (no DOWO theme, colours or logo) ships in the image beyond the existing footer credit. DOWO's own deployment sets DOWO Group's colours and uploads its logo by hand.
 
 ## Goals
 
@@ -15,6 +15,7 @@ Two things, asked for together:
 - The signed-out pages (sign-in, first-run setup, invite, two-step code) use the split layout: a dark brand panel on the left, a white form panel on the right.
 - Anton (headings) and Satoshi (text) are bundled in the image and used on those pages.
 - An Admin can choose the panel colours, upload a logo and set the headline, strapline and left-hand footer from Settings.
+- An Admin can upload a favicon that replaces the default on every page, signed in or not.
 
 ## Non-goals
 
@@ -61,7 +62,7 @@ The 403 cases (forced page, pending) keep their current behaviour, but the same 
 
 ### 3. Settings: a new "Sign-in page" section
 
-The new section key is `branding`, titled "Sign-in page", placed after "Sign-in" in `SECTIONS`. There is no theme switch and no DOWO preset: the fields are the theme, and their defaults are Docker Manager's own look.
+The new section key is `branding`, titled "Branding", placed after "Sign-in" in `SECTIONS`. It holds the sign-in page fields below, the logo upload (section 4) and the favicon upload (section 4a). There is no theme switch and no DOWO preset: the fields are the theme, and their defaults are Docker Manager's own look.
 
 | Field | Kind | Default | Notes |
 |---|---|---|---|
@@ -83,12 +84,20 @@ The panel background follows the dowo-branding recipe (`signin_glow`): `radial-g
 
 ### 4. Logo upload
 
-- The Sign-in page card has a separate form (`POST /settings/signin-logo`, Admin, CSRF, multipart) with a file input and a "Use the default logo" button (`POST /settings/signin-logo/reset`).
+- The Branding card has a separate form (`POST /settings/signin-logo`, Admin, CSRF, multipart) with a file input and a "Use the default logo" button (`POST /settings/signin-logo/reset`).
 - Accepted: PNG, JPEG, WebP or SVG, up to 512 KB, checked by magic bytes (and for SVG, that it parses as XML with an `<svg>` root). The file is stored as `/data/signin-logo` plus the type in settings (`signin_logo_type`), replacing any previous one.
 - It is served at `GET /branding/logo` with no sign-in needed (the sign-in page shows it), `Cache-Control: no-cache` plus an ETag, `X-Content-Type-Options: nosniff`, and for every type `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, so an SVG opened directly can't run script. The page shows it only through `<img>`.
 - The auth middleware's public-path list gains `/branding/logo`.
 - Default (nothing uploaded): the current cube mark, drawn in white, with the server name beside it in Satoshi 700, as now but on the dark panel.
 - The help text says the logo sits on the dark panel, so a light or white version works best, shown at 44 px high.
+
+### 4a. Favicon upload
+
+- The same pattern as the logo: a form in the Branding card (`POST /settings/favicon`, Admin, CSRF, multipart) and a "Use the default icon" button (`POST /settings/favicon/reset`).
+- Accepted: PNG, ICO or SVG, up to 256 KB, checked by magic bytes (SVG as for the logo). A PNG must be square, read from its header, and should be at least 180 px; a smaller one is still accepted, but the help text recommends a 512 px square PNG.
+- Stored as `/data/favicon` plus the type in settings (`favicon_type`); served at `GET /branding/favicon` with no sign-in needed, with the same headers as the logo (ETag, `no-cache`, nosniff, the sandbox CSP). Add it to the middleware's public paths.
+- `base.html` and `base_public.html` both get their icon links from one template global. With nothing uploaded, they keep today's links (`/static/favicon.ico`, `/static/icon-512.png`, apple-touch-icon). With an upload, they get a single `<link rel="icon">` with the right `type` pointing at `/branding/favicon?v={etag}` (the version busts browser caches, which hold favicons stubbornly), plus `apple-touch-icon` at the same URL when it's a PNG.
+- There is no `/favicon.ico` route today and none is added; the `<link>` tags are enough.
 
 ### 5. The layout (`base_public.html`, `signin.html`, `app.css`)
 
@@ -113,6 +122,7 @@ This follows the dowo-branding mock-up (`.wsx-au` and friends) at real sizes, 1 
 - Middleware: POST with `Accept: text/html` and no session gives 303 to `/auth/login`; POST with `Accept: */*` gives 401 JSON; GET behaviour unchanged; the 403 paths with `text/html` redirect.
 - Settings: the colour kind accepts `#abc123`, lower-cases, and rejects `red`, `#abc` and `url(...)`; the optional middle colour may be blank; the position is 1–99; the tagline allows at most two lines.
 - Branding helper: the defaults resolve to the Docker Manager look; three colours give a three-stop gradient at the set position; a blank middle colour gives two stops; hex converts to the right rgba.
+- Favicon: upload accepts PNG, ICO and SVG; rejects a non-square PNG, a wrong magic number and an oversize file; the icon links change on signed-in and signed-out pages and carry the version; reset restores the default links.
 - Logo: upload accepts each type and rejects a wrong magic number, an oversize file and a non-SVG XML file; it is Admin-only and needs CSRF; it serves the CSP, nosniff and ETag headers; reset falls back to the default mark.
 - Sign-in page renders: Microsoft only, local only, both (divider present), hide-local disclosure, expired note, custom footer, blank footer hidden.
 - Packaging: the new font files and licences are in the image.
