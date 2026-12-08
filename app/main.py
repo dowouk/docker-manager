@@ -31,6 +31,7 @@ from app.checker import CheckResult, ContainerStatus, Status, check_all
 from app.compose_edit import (
     EditRefused, apply_options_change, plan_service_options, plan_tag_change,
 )
+from app.branding import signin_look
 from app.config import Settings, get_settings
 from app.notify.channels import (
     DEFAULT_EVENTS, EVENTS, Channel, ChannelError, ChannelStore,
@@ -651,6 +652,7 @@ def create_app(
     env.globals.update(
         nav_counts=nav_counts,
         server_name=app.state.settings.server_name,
+        signin_look=lambda: signin_look(app.state.settings),
         app_version=__version__,
         static_url=static_url,
         current_year=lambda: datetime.now(ZoneInfo(app.state.settings.tz)).year,
