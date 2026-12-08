@@ -171,6 +171,14 @@ def require_role(minimum: Role) -> Callable[[Request], User]:
     return dependency
 
 
+class CsrfRefused(Exception):
+    """A state-changing request without a valid CSRF token."""
+
+    def __init__(self, signed_in_session: bool):
+        super().__init__("Invalid or missing CSRF token")
+        self.signed_in_session = signed_in_session
+
+
 def csrf_token(request: Request) -> str:
     token = request.session.get("csrf")
     if not token:
@@ -197,7 +205,7 @@ async def verify_csrf(request: Request) -> None:
         or not supplied
         or not secrets.compare_digest(supplied.encode(), str(expected).encode())
     ):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
+        raise CsrfRefused(signed_in_session=request.session.get("user_id") is not None)
 
 
 _PAGE = (
@@ -248,10 +256,20 @@ def _finish_setup(app: FastAPI, sessions: SessionStore,
             return RedirectResponse("/", status_code=302)
         return HTMLResponse(_PENDING_PAGE.format(csrf=csrf_token(request)))
 
+    @app.exception_handler(CsrfRefused)
+    async def csrf_refused(request: Request, exc: CsrfRefused):
+        if "text/html" in request.headers.get("accept", "").lower():
+            if not exc.signed_in_session:
+                # The session ran out (or never had a token): back to sign in with a note.
+                return RedirectResponse("/auth/login?msg=expired", status_code=303)
+            return _page("That form had expired",
+                         "That form had expired - go back, reload the page and try again.", 403)
+        return JSONResponse({"detail": "Invalid or missing CSRF token"}, status_code=403)
+
     @app.exception_handler(RoleDenied)
     async def role_denied(request: Request, exc: RoleDenied):
         accept = request.headers.get("accept", "").lower()
-        if request.method in ("GET", "HEAD") and "text/html" in accept:
+        if "text/html" in accept:
             return _page("You don't have permission to do that",
                          "Ask an Admin if you need access. <a href=\"/\">Back to the dashboard</a>.",
                          403)

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Submitting a form after your session has expired takes you to the sign-in page with a message, instead of showing `{"detail":"Not signed in"}`.
+- Signing out or signing in from a page that has gone stale takes you to the sign-in page with a message, instead of showing `{"detail":"Invalid or missing CSRF token"}`.
 
 ## [0.7.0] - 2026-11-30
 

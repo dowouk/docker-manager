@@ -12,6 +12,7 @@ from app.auth import (
     require_role,
     setup_auth,
     verify_csrf,
+    _is_public_path,
 )
 from app.keys import SecretBox
 from app.roles import Role
@@ -469,3 +470,48 @@ def test_helper_rejects_plain_route_under_static(settings):
         assert_all_routes_guarded(app, BARE_AUTH_ROUTES)
 
 
+
+
+HTML = {"Accept": "text/html,application/xhtml+xml"}
+
+
+def test_stale_logout_form_goes_to_sign_in_page(client_app):
+    r = client_app.post("/auth/logout", data={"csrf_token": "old"}, headers=HTML)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?msg=expired"
+
+
+def test_stale_logout_with_json_accept_stays_403_json(client_app):
+    r = client_app.post("/auth/logout", headers={"Accept": "*/*"})
+    assert r.status_code == 403 and r.json() == {"detail": "Invalid or missing CSRF token"}
+
+
+def test_wrong_token_for_signed_in_html_form_is_html_403(logged_in_client_):
+    r = logged_in_client_.post("/act", data={"csrf_token": "wrong"}, headers=HTML)
+    assert r.status_code == 403
+    assert r.headers["content-type"].startswith("text/html")
+    assert "That form had expired - go back, reload the page and try again." in r.text
+    assert CALLS == []
+
+
+def test_wrong_token_for_signed_in_fetch_stays_json(logged_in_client_):
+    r = logged_in_client_.post("/act", headers={"Accept": "*/*", "X-CSRF-Token": "wrong"})
+    assert r.status_code == 403 and r.json() == {"detail": "Invalid or missing CSRF token"}
+
+
+def test_viewer_html_post_to_role_route_gets_html_403(settings):
+    app = make_app(settings)
+
+    @app.post("/admin-act")
+    def admin_act(user: User = Depends(require_role(Role.ADMIN))):
+        return {"ok": True}
+
+    with logged_in_client(app, Role.VIEWER, follow_redirects=False) as c:
+        r = c.post("/admin-act", headers=HTML)
+        assert r.status_code == 403 and r.headers["content-type"].startswith("text/html")
+        r = c.post("/admin-act", headers={"Accept": "*/*"})
+        assert r.status_code == 403 and r.json()["detail"] == "You don't have permission to do that"
+
+
+@pytest.mark.parametrize("path", ["/branding/../check", "/branding/..\\check"])
+def test_branding_dot_segments_are_not_public(path):
+    assert _is_public_path(path) is False
