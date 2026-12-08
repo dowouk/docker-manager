@@ -5,6 +5,21 @@ All notable changes to Docker Manager are recorded in this file.
 The format is based on [Keep a Change Log](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The sign-in, setup, invite and two-step pages use a split layout with a dark branded panel, and Admins can set its colours, headline, strapline and footer, and upload a logo and a favicon, in Settings under Branding.
+
+### Changed
+
+- The signed-out pages use the Anton and Satoshi fonts.
+- The default server name is "DOWO Docker Manager", and the default favicon is the DOWO Docker Manager icon.
+
+### Fixed
+
+- Submitting a form after your session has expired takes you to the sign-in page with a message, instead of showing `{"detail":"Not signed in"}`.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

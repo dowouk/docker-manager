@@ -574,6 +574,7 @@ Open **Settings** from the top of the dashboard. Most options can be changed the
 
 - **General** – server name, time zone and the dashboard's address.
 - **Sign-in** – Microsoft sign-in (tenant ID, client ID, client secret and the redirect URI to copy), roles from Microsoft groups, local sign-in, two-step sign-in for Admins, the default role and Gravatar pictures. See [Accounts and sign-in](#accounts-and-sign-in).
+- **Branding** – the look of the signed-out pages and the favicon. See [Sign-in page and favicon](#sign-in-page-and-favicon).
 - **Checking** – how often to check for updates, how long a version update waits for the service to come up healthy, the Mailcow folder, [startup, random delay and heartbeat](#checking-settings), and the [layout check](#layout-check).
 - **Weekly digest** – the schedule, and whether to send it when everything is up to date. The digest goes to every notification channel that has it ticked.
 - **Notifications** – channels (Azure Communication Services, SMTP2GO or SMTP), the events each one carries, and a **Test** button for each. See [Notifications](#notifications).
@@ -597,13 +598,27 @@ What this does and doesn't do:
 
 Nothing is needed in the environment to start the dashboard any more: `PUBLIC_URL` and the `AZURE_*` values are optional because they can be set on the Settings page. Only `DATA_DIR`, `COMPOSE_ROOT` and `SECRET_KEY_FILE` are set with environment variables alone. The five sign-in settings (local sign-in, hiding local sign-in, two-step sign-in for Admins, the default role and Gravatar pictures) are on the Settings page only.
 
+### Sign-in page and favicon
+
+The sign-in, setup, invite and two-step pages share one layout: a dark panel on the left with the logo, a headline, a strapline and a footer, and the form on the right. Admins change it in **Settings → Branding**. Each field has a default, so nothing needs setting.
+
+- **Background** – the dark colour of the panel.
+- **Gradient start, middle and end** – the colours of the gradient in the headline's second line. The start and end colours also make the soft glows at the top right and bottom left of the panel. The middle colour is optional: leave it blank for a two-colour gradient, or set it and choose where it sits (1 to 99 per cent along the gradient).
+- **Headline** – two lines. The first is plain; the second is drawn in the gradient.
+- **Strapline** – up to two lines under the headline.
+- **Footer text** – shown at the foot of the panel. Leave it blank to hide it.
+- **Logo** – shown at the top left of the panel, 44 px high. The panel is dark, so a white or light logo reads best. PNG, JPEG, WebP or SVG, up to 512 KB.
+- **Favicon** – the icon in the browser tab on every page. Use a square image; a 512 px PNG works best. PNG, ICO or SVG, up to 256 KB.
+
+The logo and favicon each have a **Reset to default** button. The server name (`SERVER_NAME`) is shown on the page and in the email, and defaults to `DOWO Docker Manager`.
+
 ## Configuration reference
 
 Settings can be environment variables in the compose file, and many can also be changed on the [Settings page](#settings) – the **Settings page** column shows which. If you keep the Entra app registration in the environment instead of the Settings page, put its secret in `.env` next to the compose file; the examples read it from there. If a variable is set, it wins over the Settings page and the field shows as locked there.
 
 | Variable | Required | Default | Settings page | What it's for |
 | --- | --- | --- | --- | --- |
-| `SERVER_NAME` | No | `Docker Manager` | Yes | Name shown on the page and in the email |
+| `SERVER_NAME` | No | `DOWO Docker Manager` | Yes | Name shown on the page and in the email |
 | `PUBLIC_URL` | No | – | Yes | The dashboard's address, for example `https://updates.server1.example.com`. Needed for Microsoft sign-in (the redirect URI is built from it) and for `INITIAL_ADMIN_EMAIL` |
 | `AZURE_TENANT_ID` | No | – | Yes | Directory (tenant) ID – the long code, not your domain name. Optional: set it on the Settings page instead |
 | `AZURE_CLIENT_ID` | No | – | Yes | Application (client) ID. Optional: or set on the Settings page |
