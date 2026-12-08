@@ -386,7 +386,7 @@ table.data { width: 100%; border-collapse: collapse; }
 .schedule-time { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .colour-field { display: flex; align-items: center; gap: 10px; }
 .colour-field .input-short { width: 9rem; }
-.colour-field input[type="color"] { width: 2.5rem; height: 2.25rem; padding: 2px; border: 1px solid var(--border, #888); border-radius: 6px; background: transparent; cursor: pointer; }
+.colour-field input[type="color"] { width: 2.5rem; height: 2.25rem; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; cursor: pointer; }
 .logo-preview { display: inline-block; margin: 0 0 12px; padding: 16px 20px; border-radius: 8px; background: var(--si-bg); }
 .logo-preview img { display: block; height: 44px; width: auto; max-width: 100%; }
 .favicon-preview { width: 32px; height: 32px; object-fit: contain; }
@@ -602,11 +602,6 @@ dialog form[method="dialog"] { margin-top: 12px; }
 }
 
 /* ---- Sign-in and account forms ------------------------------------------------- */
-.auth-wrap { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 20px; padding: 24px 16px; }
-.auth-brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; color: var(--fg-strong); }
-.auth-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
-.auth-title { font-size: 24px; }
 .auth-form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
 .auth-disclosure > summary { cursor: pointer; color: var(--link); font-weight: 500; padding: 8px 0; }
 .auth-disclosure[open] > summary { margin-bottom: 12px; }

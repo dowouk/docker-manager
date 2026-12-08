@@ -91,6 +91,9 @@ def _svg_text(data: bytes) -> str | None:
     return text if text.startswith(("<?xml", "<svg")) or re.match(r"<[\w.-]+:svg\b", text) else None
 
 
+_SVG_ROOT = "{http://www.w3.org/2000/svg}svg"
+
+
 def _local(name: str) -> str:
     return name.rsplit("}", 1)[-1].rsplit(":", 1)[-1].lower()
 
@@ -128,7 +131,7 @@ def _svg_is_safe(data: bytes) -> bool:
             or _SVG_EVENT.search(text):
         return False
     root = _parse_svg(text)
-    if root is None:
+    if root is None or root.tag != _SVG_ROOT:  # without the SVG namespace <img> won't draw it
         return False
     for el in root.iter():
         if _local(el.tag) == "script" or any(_local(a).startswith("on") for a in el.attrib):
@@ -221,7 +224,7 @@ def branding_logo(data_dir: str) -> str | None:
 
 
 DEFAULT_FAVICON_LINKS = (
-    {"rel": "icon", "href": "/static/favicon.ico", "type": None, "sizes": "16x16 32x32"},
+    {"rel": "icon", "href": "/static/favicon.ico", "type": None, "sizes": "16x16 32x32 48x48"},
     {"rel": "icon", "href": "/static/icon-512.png", "type": "image/png", "sizes": "512x512"},
     {"rel": "apple-touch-icon", "href": "/static/icon-180.png", "type": None, "sizes": None},
 )

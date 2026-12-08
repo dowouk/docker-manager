@@ -2,14 +2,14 @@
 {% block title %}Accept invite{% endblock %}
 {% block content %}
 {% if off %}
-<h1 class="auth-title">Invite not available</h1>
+<h1>Invite not available</h1>
 <p class="lede">Local sign-in is turned off.</p>
 {% elif not usable %}
-<h1 class="auth-title">Invite not valid</h1>
+<h1>Invite not valid</h1>
 <p class="lede">This invite link has expired or has already been used. Ask an Admin for a new one.</p>
 <a class="si-btn si-btn-quiet" href="/auth/login">Go to sign in</a>
 {% else %}
-<h1 class="auth-title">Welcome</h1>
+<h1>Welcome</h1>
 <p class="lede">Choose a password for {{ email }}.</p>
 <form method="post" action="/auth/invite/{{ token }}" class="auth-form" novalidate>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">

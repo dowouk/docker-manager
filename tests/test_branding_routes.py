@@ -70,7 +70,10 @@ def test_svg_is_served_as_svg_with_the_sandbox(admin, anon):
 
 
 def test_nothing_uploaded_is_404(anon):
-    assert anon.get("/branding/logo").status_code == 404
+    r = anon.get("/branding/logo")
+    assert r.status_code == 404
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["content-security-policy"] == SECURITY_HEADERS["content-security-policy"]
     assert anon.get("/branding/favicon").status_code == 404
 
 
@@ -150,6 +153,7 @@ def test_favicon_links_follow_the_upload(admin, anon, app):
 
     for page in pages():
         assert 'href="/static/favicon.ico"' in page
+        assert 'sizes="16x16 32x32 48x48"' in page
         assert 'href="/static/icon-180.png"' in page
         assert "/branding/favicon" not in page
     r = upload(admin, "favicon", png())

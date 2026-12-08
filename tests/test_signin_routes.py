@@ -146,6 +146,20 @@ def test_sign_in_requires_csrf(app, client):
     assert r.status_code == 403
 
 
+def test_stale_sign_in_form_goes_back_to_sign_in_page(app, client):
+    add_user(app)
+    client.get("/auth/login")
+    r = client.post("/auth/login", data={"email": "ann@example.com", "password": PASSWORD,
+                                         "csrf_token": "old"},
+                    headers={"Accept": "text/html"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?msg=expired"
+
+
+def test_panel_headline_is_not_a_heading(client):
+    html = client.get("/auth/login").text
+    assert '<p class="si-big">' in html and "<h2" not in html
+
+
 def test_account_lock_after_five_failures_and_expiry(app, client, clock):
     add_user(app)
     for _ in range(5):
@@ -243,8 +257,8 @@ def test_admin_disclosure_has_no_divider(app, client):
 def test_panel_and_footers(client):
     html = client.get("/auth/login").text
     assert '<main class="si-page" style="--si-bg:#0b1220;' in html
-    assert ('<h2 class="si-big">Every container.<br>'
-            '<span class="si-grad">Always up to date.</span></h2>') in html
+    assert ('<p class="si-big">Every container.<br>'
+            '<span class="si-grad">Always up to date.</span></p>') in html
     tag = re.search(r'<p class="si-tag">(.*?)</p>', html, re.S).group(1)
     lines = tag.split("<br>")
     assert len(lines) == 2 and all(line.strip() for line in lines)
@@ -281,7 +295,7 @@ def test_panel_shows_the_uploaded_logo(app, client, settings):
 def test_title_and_light_only(client):
     html = client.get("/auth/login").text
     assert "<title>Sign in - test-server</title>" in html
-    assert "data-theme" not in html
+    assert '<html lang="en-GB" data-theme="light">' in html
     assert '<meta name="color-scheme" content="light">' in html
     assert 'href="/static/Anton-Regular.woff2" as="font"' in html
     assert 'href="/static/Satoshi-Variable.woff2" as="font"' in html

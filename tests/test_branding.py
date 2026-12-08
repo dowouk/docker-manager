@@ -98,6 +98,8 @@ def test_save_and_read_back(tmp_path):
     (LOGO, b'<svg xmlns="http://www.w3.org/2000/svg"><!entity x "y"></svg>', "That SVG can't be used"),
     (LOGO, b'<svg xmlns="http://www.w3.org/2000/svg"><!doctype x></svg>', "That SVG can't be used"),
     (LOGO, b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "That SVG can't be used"),
+    (LOGO, b'<svg width="10" height="10"><rect width="10" height="10"/></svg>', "That SVG can't be used"),
+    (LOGO, b'<svg xmlns="http://example.com/other"><rect/></svg>', "That SVG can't be used"),
     (LOGO, b'<svg xmlns="http://www.w3.org/2000/svg"><SCRIPT>alert(1)</SCRIPT></svg>', "That SVG can't be used"),
     (LOGO, b'<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script></s:svg>',
      "That SVG can't be used"),

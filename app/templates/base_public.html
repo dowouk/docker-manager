@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,7 +26,7 @@
         <span class="si-logo-name">{{ server_name }}</span>
       </div>
       {% endif %}
-      <h2 class="si-big">{{ look.headline[0] }}<br><span class="si-grad">{{ look.headline[1] }}</span></h2>
+      <p class="si-big">{{ look.headline[0] }}<br><span class="si-grad">{{ look.headline[1] }}</span></p>
       <p class="si-tag">{% for line in look.tagline %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
       {% if look.footer %}<p class="si-foot">{{ look.footer }}</p>{% endif %}
     </section>
