@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     check_on_startup: bool = True
     random_delay_minutes: int = 0
     heartbeat_url: str | None = None
-    layout_check: bool = True
+    layout_check: bool = False
     named_volumes_allowed: bool = False
     layout_allowlist: Annotated[list[str], NoDecode] = []
     prefetch_updates: bool = True

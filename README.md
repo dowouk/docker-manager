@@ -1,6 +1,9 @@
-# Docker Manager
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="app/static/logo.svg">
+  <img src="docs/logo-light.svg" alt="DOWO Docker Manager" width="100%">
+</picture>
 
-<img src="app/static/icon-512.png" alt="" width="72" height="72" align="left">
+# Docker Manager
 
 A small container that shows whether your Docker containers are on the newest images – and lets you update them with one click.
 
@@ -36,14 +39,15 @@ You install one copy of the dashboard on **each** server. It only sees the conta
 
 - Lists every container, grouped by compose project, with the image it runs and the newest one available.
 - Checks automatically every 6 hours, and whenever you press **Check now**.
-- Lets you set [watch rules](#watch-rules) per container, [skip or snooze](#skip-and-snooze) an update, links to [release notes](#release-notes), and flags files kept outside `/docker` with the [layout check](#layout-check).
+- Lets you set [watch rules](#watch-rules) per container, [skip or snooze](#skip-and-snooze) an update, links to [release notes](#release-notes), and, if you turn on the [layout check](#layout-check), flags files kept outside `/docker`.
 - Updates a container with one click and shows the live output while it runs. Every update is kept in **History** (who, when, what, result and the full log).
 - Updates Mailcow using Mailcow's own `update.sh`, exactly as you would by hand.
 - Has a **Settings** page for most options, so you don't need to edit files and restart. Changes are kept in **History**.
+- Has a **Help** page in the menu that shows this guide.
 - Sends notifications by email through Azure Communication Services, SMTP2GO or any SMTP server: a weekly digest (Monday 08:00 by default) of what needs updating, and alerts for failed updates, failing checks, new updates and people waiting for approval. See [Notifications](#notifications).
 - Signs people in with a local account (email and password, with two-step sign-in) or with Microsoft 365 / Entra ID, and gives each person a role: Viewer, Operator or Admin. See [Accounts and sign-in](#accounts-and-sign-in).
 
-It never updates or deletes anything on its own – every update, and every image deleted, is a click by a signed-in Operator or Admin.
+It never updates anything on its own – every update is a click by a signed-in Operator or Admin. It only deletes unused images on its own if an Admin turns on [automatic deletion](#images); otherwise every image deleted is a click too.
 
 ## How it decides there's an update
 
@@ -242,7 +246,7 @@ Above the container list, filter chips narrow it down: **Needs update**, **Major
 - **Download updates ahead** (on by default) – see [Download updates ahead](#download-updates-ahead).
 - **Unused images warning (GB)** (10 by default, 0 turns the card off) – see [Images](#images).
 - **Delete unused images automatically** (off by default) and **Delete after (days unused)** (3 by default) – see [Images](#images).
-- **Check container layout**, **Allow named volumes** and **Allowed folders** – see [Layout check](#layout-check).
+- **Check container layout** (off by default), **Allow named volumes** and **Allowed folders** – see [Layout check](#layout-check).
 
 **Healthchecks.io** works directly: use the ping address, for example `https://hc-ping.com/your-uuid`. A failed check pings `https://hc-ping.com/your-uuid/fail`, which marks the check as failed straight away. Set the check's period a little longer than your interval (plus the random delay).
 
@@ -251,6 +255,8 @@ Above the container list, filter chips narrow it down: **Needs update**, **Major
 ## Layout check
 
 If you keep each project's files in one place (`/docker/<project>`), you can back up or move a server by copying one folder. The layout check looks for containers that keep things elsewhere and lists them on the **Layout** page (every signed-in person can open it). It **only reports – it never moves, changes or deletes anything**.
+
+The check is **off by default**. Turn on **Check container layout** in Settings → Checking if you want everything kept in the `/docker` folder rather than in separate volumes. The **Layout** menu item only shows while it is on.
 
 It runs with every check, and flags:
 
@@ -283,7 +289,7 @@ services:
 
 A flagged mount such as `/srv/app/uploads:/uploads` is fixed by moving the folder to `/docker/<project>/uploads` and writing `./uploads:/uploads`.
 
-Problems show as a badge on the container in the dashboard, under the **Layout problems** chip, and in the weekly digest. Switch the whole check off with **Check container layout** in Settings → Checking.
+Problems show as a badge on the container in the dashboard, under the **Layout problems** chip, and in the weekly digest. Switch the whole check off again with **Check container layout** in Settings → Checking.
 
 ## Security
 
@@ -687,7 +693,9 @@ The login must be stored in `config.json` itself. If `docker login` says it used
 
 ## Upgrading from an earlier version
 
-**From 0.4:** nothing to change. Your settings and stored results carry over. The layout check is on by default and its first run is recorded without sending a message, but it will list anything you keep outside `/docker`; allow it or use the `layout.ignore` label if that is intended.
+**From 0.7:** the layout check is now off by default. If you never changed **Check container layout** in Settings → Checking, it switches off and **Layout** leaves the menu. To keep it, tick it and save the Checking section.
+
+**From 0.4:** nothing to change. Your settings and stored results carry over. The layout check was on by default then, and its first run is recorded without sending a message, but it will list anything you keep outside `/docker`; allow it or use the `layout.ignore` label if that is intended.
 
 Pull the new image and run `docker compose up -d`. **Keep your existing compose file and `.env` for the upgrade** – don't replace them with the new examples. You don't need to change either. If you do switch to the new example files, carry your `AZURE_*` values over (or enter them on the Settings page) and keep `ALLOWED_EMAILS` and `ALLOWED_GROUP_ID` in place until the first 0.3 start has run, because that is when they are read.
 

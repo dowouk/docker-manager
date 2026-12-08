@@ -5,11 +5,12 @@
 {%- set links = [
       ("/", "Containers", path == "/"),
       ("/history", "History", path.startswith("/history") or path.startswith("/jobs")),
-      ("/layout", "Layout", path.startswith("/layout")),
+    ] + ([("/layout", "Layout", path.startswith("/layout"))] if layout_on() else []) + [
       ("/images", "Images", path.startswith("/images")),
       ("/server", "Server", path.startswith("/server")),
     ] + ([("/users", "Users", path.startswith("/users")),
-          ("/settings", "Settings", path.startswith("/settings"))] if can(user, Role.ADMIN) else []) -%}
+          ("/settings", "Settings", path.startswith("/settings"))] if can(user, Role.ADMIN) else [])
+      + [("/help", "Help", path.startswith("/help"))] -%}
 {%- for href, label, current in links %}
         <a href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{{ label }}
         {%- if href == "/" and counts.containers -%}

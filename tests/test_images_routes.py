@@ -230,10 +230,11 @@ def test_with_no_check_possible_nothing_is_deleted(client_for, monkeypatch):
 
 
 def test_nav_has_images_between_layout_and_users(client_for, seeded):  # noqa: F811
-    c, _ = client_for(result=seeded)
+    c, app = client_for(result=seeded)
+    app.state.settings = app.state.settings.model_copy(update={"layout_check": True})
     nav = re.search(r'<nav class="site-nav".*?</nav>', c.get("/images").text, re.S).group(0)
     links = re.findall(r'<a href="(/[a-z]*)"', nav)
-    assert links == ["/", "/history", "/layout", "/images", "/server", "/users", "/settings"]
+    assert links == ["/", "/history", "/layout", "/images", "/server", "/users", "/settings", "/help"]
     assert '<a href="/images" aria-current="page">' in nav
 
 

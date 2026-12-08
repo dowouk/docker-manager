@@ -62,6 +62,7 @@ from app.registry_logins import (
 )
 from app.roles import Role
 from app.rules import RulesError, RulesStore, shutdown_tag_executor
+from app import help as help_mod
 from app import skips as skips_mod
 from app.skips import SkipStore
 from app.sessions import COOKIE, SessionStore
@@ -718,6 +719,7 @@ def create_app(
 
     env.globals.update(
         nav_counts=nav_counts,
+        layout_on=lambda: app.state.settings.layout_check,
         server_name=app.state.settings.server_name,
         signin_look=lambda: signin_look(app.state.settings),
         accent_style=lambda: accent_style(app.state.settings),
@@ -1754,6 +1756,11 @@ def create_app(
             compose_root=settings.compose_root,
             groups=view.layout_groups(problems or []),
         )
+
+    @app.get("/help", response_class=HTMLResponse)
+    async def help_page(request: Request, user: User = Depends(require_role(Role.VIEWER))):
+        guide = await asyncio.to_thread(help_mod.guide_html)
+        return render(request, "help.html", user, guide=guide, repo=help_mod.REPO)
 
     def tidy_work(ids: list[str]) -> Callable[[JobContext], Awaitable[None]]:
         async def work(ctx: JobContext) -> None:

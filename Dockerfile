@@ -21,6 +21,8 @@ RUN set -eux; \
 # installed copy (with its templates and static files) is used.
 COPY pyproject.toml /src/
 COPY app /src/app
+# The Help page shows the README.
+COPY README.md /src/app/data/guide.md
 RUN pip install --no-cache-dir /src && rm -rf /src
 
 WORKDIR /app

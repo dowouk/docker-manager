@@ -14,6 +14,7 @@ from test_routes import compose_file, make_app, seeded  # noqa: F401 – fixture
 ROUTE_ROLES: list[tuple[str, str, Role]] = [
     ("GET", "/", Role.VIEWER),
     ("GET", "/layout", Role.VIEWER),
+    ("GET", "/help", Role.VIEWER),
     ("GET", "/history", Role.VIEWER),
     ("GET", "/images", Role.VIEWER),
     ("POST", "/images/1/delete", Role.OPERATOR),

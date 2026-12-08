@@ -116,7 +116,8 @@ FIELDS: list[Field] = [
           "if the check failed. Use https:// or http://, with no username or password.",
           optional=True),
     Field("layout_check", "Check container layout", "checking", "bool",
-          "Flags containers whose files live in places that are awkward to back up or move."),
+          "Turn on if you want everything kept in the /docker folder rather than in separate "
+          "volumes. Flags containers whose files live anywhere else, and adds Layout to the menu."),
     Field("named_volumes_allowed", "Allow named volumes", "checking", "bool",
           "Don't flag containers that use named Docker volumes."),
     Field("layout_allowlist", "Allowed folders", "checking", "path_list",

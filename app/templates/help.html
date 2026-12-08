@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Help{% endblock %}
+{% block content %}
+<section class="intro">
+  <div>
+    <h1>Help</h1>
+    <p class="lede">The guide to Docker Manager {{ app_version }}. It is also on <a href="{{ repo }}#readme">GitHub</a>.</p>
+  </div>
+</section>
+{% if guide %}
+<article class="card guide">
+{{ guide | safe }}
+</article>
+{% else %}
+<p class="notice">The guide isn't included in this install. Read it on <a href="{{ repo }}#readme">GitHub</a>.</p>
+{% endif %}
+{% endblock %}
