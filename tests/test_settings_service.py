@@ -509,3 +509,12 @@ def test_button_colours_are_branding_fields():
     for name in ("accent", "on_accent"):
         assert by[name].section == "branding" and by[name].kind == "colour"
         assert name in UI_ONLY
+
+
+def test_auto_delete_fields_are_on_the_checking_card():
+    from app.settings_service import FIELDS, UI_ONLY
+    by = {f.name: f for f in FIELDS}
+    assert by["auto_delete_images"].section == "checking" and by["auto_delete_images"].kind == "bool"
+    days = by["auto_delete_days"]
+    assert days.section == "checking" and days.kind == "int" and (days.minimum, days.maximum) == (1, 365)
+    assert {"auto_delete_images", "auto_delete_days"} <= UI_ONLY

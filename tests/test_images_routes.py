@@ -261,3 +261,84 @@ def test_tidy_deletes_nothing_when_the_stored_check_is_gone(images_client, monke
     with pytest.raises(Exception, match="nothing was deleted"):
         asyncio.run(work(LogCtx()))
     assert set(app.state.docker.images.images) == before
+
+
+# --- automatic deletion after a scheduled check ------------------------------------------
+
+def _aged(app, image_id: str, days: float):
+    """Pretend the image has been unused for this many days."""
+    from datetime import datetime, timedelta, timezone
+
+    from app import images
+    from app import skips as skips_mod
+    from app.checker import CheckResult
+    now = datetime.now(timezone.utc)
+    visible = skips_mod.visible_result(
+        CheckResult.from_dict(app.state.store.latest_check()[1]), app.state.skips)[0]
+    images.scan(app.state.docker, app.state.store, visible, now)  # starts the clock
+    with app.state.store.write_tx() as db:
+        db.execute("UPDATE image_unused SET first_seen = ? WHERE image_id = ?",
+                   ((now - timedelta(days=days)).isoformat(), image_id))
+
+
+def _auto(app, **settings):
+    from app.main import auto_delete_images
+    app.state.settings = app.state.settings.model_copy(update=settings)
+    return asyncio.run(auto_delete_images(app))
+
+
+def test_auto_delete_is_off_by_default(images_client):
+    runner = FakeRunner()
+    _, app = images_client(runner=runner)
+    assert app.state.settings.auto_delete_images is False
+    assert app.state.settings.auto_delete_days == 3
+    _aged(app, REDIS, 10)
+    assert _auto(app) is None and runner.submitted == []
+
+
+def test_auto_delete_removes_only_images_unused_long_enough(images_client):
+    runner = FakeRunner()
+    _, app = images_client(runner=runner)
+    _aged(app, REDIS, 4)
+    _aged(app, UNTAGGED, 1)
+    assert _auto(app, auto_delete_images=True, auto_delete_days=3) is not None
+    assert len(runner.submitted) == 1
+    kind, target, user, work = runner.submitted[0]
+    assert (kind, target, user) == ("tidy", "1 unused image (unused for 3 days or more)", "Automatic")
+    ctx = LogCtx()
+    asyncio.run(work(ctx))
+    assert set(app.state.docker.images.images) == {IN_USE, WAITING, UNTAGGED}
+    assert any(line.startswith("Deleted redis:7.0") for line in ctx.logs)
+
+
+def test_auto_delete_never_touches_an_image_waiting_to_be_applied(images_client):
+    runner = FakeRunner()
+    _, app = images_client(runner=runner)
+    _aged(app, REDIS, 10)
+    _aged(app, UNTAGGED, 10)
+    _auto(app, auto_delete_images=True, auto_delete_days=3)
+    asyncio.run(runner.submitted[0][3](LogCtx()))
+    assert WAITING in app.state.docker.images.images and IN_USE in app.state.docker.images.images
+
+
+def test_auto_delete_with_nothing_old_enough_submits_nothing(images_client):
+    runner = FakeRunner()
+    _, app = images_client(runner=runner)
+    _aged(app, REDIS, 2)
+    _aged(app, UNTAGGED, 0)
+    assert _auto(app, auto_delete_images=True, auto_delete_days=3) is None
+    assert runner.submitted == []
+
+
+def test_auto_delete_waits_when_a_job_is_running(images_client):
+    from app.jobs import BusyError
+    runner = FakeRunner()
+    _, app = images_client(runner=runner)
+    _aged(app, REDIS, 10)
+
+    def busy(*a, **k):
+        raise BusyError()
+
+    runner.submit = busy
+    assert _auto(app, auto_delete_images=True, auto_delete_days=3) is None
+    assert REDIS in app.state.docker.images.images

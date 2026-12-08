@@ -23,6 +23,7 @@ UI_ONLY = frozenset({"local_sign_in", "hide_local_for_non_admins", "gravatar",
                      "random_delay_minutes", "heartbeat_url", "layout_check",
                      "named_volumes_allowed", "layout_allowlist",
                      "prefetch_updates", "unused_images_warn_gb",
+                     "auto_delete_images", "auto_delete_days",
                      "signin_bg", "signin_colour_1", "signin_colour_2", "signin_colour_2_at",
                      "signin_colour_3", "signin_headline_1", "signin_headline_2",
                      "signin_tagline", "signin_footer", "accent", "on_accent"})
@@ -126,6 +127,11 @@ FIELDS: list[Field] = [
     Field("unused_images_warn_gb", "Unused images warning (GB)", "checking", "float",
           "Show a card on the dashboard when unused images take up more than this. "
           "0 turns the card off.", 0, 10000),
+    Field("auto_delete_images", "Delete unused images automatically", "checking", "bool",
+          "After each scheduled check, delete images no container has used for the number of days "
+          "below. Images downloaded for an update you haven't applied yet are kept."),
+    Field("auto_delete_days", "Delete after (days unused)", "checking", "int",
+          "Counted from when the dashboard first saw the image unused.", 1, 365),
     Field("digest_schedule", "Schedule", "digest", "cron",
           "Five-part cron schedule, for example 0 8 * * MON for Mondays at 8am."),
     Field("digest_when_none", "Send the digest when everything is up to date", "digest", "bool",

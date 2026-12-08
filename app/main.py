@@ -318,6 +318,55 @@ async def _refresh_unused_images(app: FastAPI) -> None:
     app.state.store.save_check(result.to_dict(), result.checked_at)
 
 
+async def _tidy_images(app: FastAPI, ctx: JobContext, ids: list[str]) -> None:
+    """Delete these unused images, re-reading what is waiting to be applied first. If that
+    can't be worked out, nothing is deleted."""
+    latest = _latest(app)
+    if latest is None:
+        # Without a check there's no telling what's waiting to be applied.
+        raise RuntimeError("There's no check to work out which images are waiting to "
+                           "be applied, so nothing was deleted – check again and retry")
+    visible = skips_mod.visible_result(latest, app.state.skips)[0]
+    protected = await asyncio.to_thread(
+        images.protected_ids, visible, images._image_id_for(app.state.docker))
+    await images.delete_images(ctx, app.state.docker, app.state.store, ids, protected)
+    try:
+        await _refresh_unused_images(app)
+    except Exception:  # noqa: BLE001 – the deletes stand; the next check catches up
+        log.warning("Couldn't update the unused images after a tidy", exc_info=True)
+
+
+AUTO_DELETE_USER = "Automatic"
+
+
+async def auto_delete_images(app: FastAPI) -> int | None:
+    """After a scheduled check: start a job deleting images unused for at least
+    `auto_delete_days`, when turned on. Returns the job id, or None when nothing was started
+    (off, nothing old enough, no check yet, or another job running – the next check retries)."""
+    settings = app.state.settings
+    if not settings.auto_delete_images:
+        return None
+    latest = _latest(app)
+    if latest is None:
+        return None
+    visible = skips_mod.visible_result(latest, app.state.skips)[0]
+    report = await _scan_images(app, visible)
+    days = settings.auto_delete_days
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    ids = [r.id for r in report.unused if r.unused_since is not None and r.unused_since <= cutoff]
+    if not ids:
+        return None
+    noun = "unused image" if len(ids) == 1 else "unused images"
+    day_word = "day" if days == 1 else "days"
+    target = f"{len(ids)} {noun} (unused for {days} {day_word} or more)"
+    try:
+        return app.state.runner.submit(
+            "tidy", target, AUTO_DELETE_USER, lambda ctx: _tidy_images(app, ctx, ids))
+    except BusyError:
+        log.info("A job is running, so old unused images will be deleted after the next check")
+        return None
+
+
 def _offers_project(result: CheckResult | None, cs: ContainerStatus) -> bool:
     """"Update whole project" only when the image is shared within the project and
     the project doesn't contain this dashboard (it can't recreate itself mid-job)."""
@@ -1708,21 +1757,8 @@ def create_app(
 
     def tidy_work(ids: list[str]) -> Callable[[JobContext], Awaitable[None]]:
         async def work(ctx: JobContext) -> None:
-            # A check since the page was shown may have put an image on offer again. If this
-            # raises, the job fails and nothing is deleted.
-            latest = _latest(app)
-            if latest is None:
-                # Without a check there's no telling what's waiting to be applied.
-                raise RuntimeError("There's no check to work out which images are waiting to "
-                                   "be applied, so nothing was deleted – check again and retry")
-            visible = skips_mod.visible_result(latest, app.state.skips)[0]
-            protected = await asyncio.to_thread(
-                images.protected_ids, visible, images._image_id_for(app.state.docker))
-            await images.delete_images(ctx, app.state.docker, store, ids, protected)
-            try:
-                await _refresh_unused_images(app)
-            except Exception:  # noqa: BLE001 – the deletes stand; the next check catches up
-                log.warning("Couldn't update the unused images after a tidy", exc_info=True)
+            # A check since the page was shown may have put an image on offer again.
+            await _tidy_images(app, ctx, ids)
         return work
 
     async def images_report() -> images.ImagesReport | RedirectResponse:

@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     layout_allowlist: Annotated[list[str], NoDecode] = []
     prefetch_updates: bool = True
     unused_images_warn_gb: float = 10
+    auto_delete_images: bool = False
+    auto_delete_days: int = 3
     # Branding options: set from the settings page, not the environment
     accent: str = SIGNIN_COLOUR_DEFAULTS["accent"]
     on_accent: str = SIGNIN_COLOUR_DEFAULTS["on_accent"]

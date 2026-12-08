@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The Containers menu item shows how many container updates are waiting.
 - Admins can set the colour of the dashboard's main buttons and their text in Settings under Branding.
+- Unused images can be deleted automatically after each scheduled check once they have been unused for a set number of days (3 by default). Turn it on in Settings under Checking. Images downloaded for an update you haven't applied are kept.
 
 ### Changed
 
