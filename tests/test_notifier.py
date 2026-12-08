@@ -587,6 +587,7 @@ async def test_only_quiet_layout_problems_send_nothing(rig2):
 async def test_digest_leaves_out_layout_when_the_check_is_off(rig2, settings):
     rig2.channel(events=("digest",))
     r = layout_result(prob("a"), containers=[cs("web", minor_update="1.1")])
+    rig2.notifier._settings = lambda: settings.model_copy(update={"layout_check": True})
     assert await rig2.notifier.digest(r) == "sent"
     assert "layout problem" in rig2.provider.sent[-1][1].plain
     rig2.notifier._settings = lambda: settings.model_copy(update={"layout_check": False})

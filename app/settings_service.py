@@ -23,9 +23,10 @@ UI_ONLY = frozenset({"local_sign_in", "hide_local_for_non_admins", "gravatar",
                      "random_delay_minutes", "heartbeat_url", "layout_check",
                      "named_volumes_allowed", "layout_allowlist",
                      "prefetch_updates", "unused_images_warn_gb",
+                     "auto_delete_images", "auto_delete_days",
                      "signin_bg", "signin_colour_1", "signin_colour_2", "signin_colour_2_at",
                      "signin_colour_3", "signin_headline_1", "signin_headline_2",
-                     "signin_tagline", "signin_footer"})
+                     "signin_tagline", "signin_footer", "accent", "on_accent"})
 MAX_ALLOWLIST = 50
 MAX_HEARTBEAT_URL = 2000
 LOCAL_OFF_MESSAGE = "Turn on Microsoft sign-in first, or you won't be able to sign in"
@@ -80,6 +81,10 @@ FIELDS: list[Field] = [
           "From your Microsoft Entra app registration.", optional=True),
     Field("azure_client_secret", "Client secret", "signin", "secret",
           "Leave blank to keep the saved one."),
+    Field("accent", "Button colour", "branding", "colour",
+          "Main buttons across the dashboard, such as Check now, and the focus ring."),
+    Field("on_accent", "Button text colour", "branding", "colour",
+          "The text on those buttons. Pick one that reads clearly on the button colour."),
     Field("signin_bg", "Background", "branding", "colour",
           "The dark panel behind the logo and headline."),
     Field("signin_colour_1", "Gradient start", "branding", "colour",
@@ -111,7 +116,8 @@ FIELDS: list[Field] = [
           "if the check failed. Use https:// or http://, with no username or password.",
           optional=True),
     Field("layout_check", "Check container layout", "checking", "bool",
-          "Flags containers whose files live in places that are awkward to back up or move."),
+          "Turn on if you want everything kept in the /docker folder rather than in separate "
+          "volumes. Flags containers whose files live anywhere else, and adds Layout to the menu."),
     Field("named_volumes_allowed", "Allow named volumes", "checking", "bool",
           "Don't flag containers that use named Docker volumes."),
     Field("layout_allowlist", "Allowed folders", "checking", "path_list",
@@ -122,6 +128,11 @@ FIELDS: list[Field] = [
     Field("unused_images_warn_gb", "Unused images warning (GB)", "checking", "float",
           "Show a card on the dashboard when unused images take up more than this. "
           "0 turns the card off.", 0, 10000),
+    Field("auto_delete_images", "Delete unused images automatically", "checking", "bool",
+          "After each scheduled check, delete images no container has used for the number of days "
+          "below. Images downloaded for an update you haven't applied yet are kept."),
+    Field("auto_delete_days", "Delete after (days unused)", "checking", "int",
+          "Counted from when the dashboard first saw the image unused.", 1, 365),
     Field("digest_schedule", "Schedule", "digest", "cron",
           "Five-part cron schedule, for example 0 8 * * MON for Mondays at 8am."),
     Field("digest_when_none", "Send the digest when everything is up to date", "digest", "bool",

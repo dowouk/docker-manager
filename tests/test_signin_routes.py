@@ -265,6 +265,7 @@ def test_panel_and_footers(client):
     assert re.search(r'<p class="si-foot">DOWO Docker Manager</p>', html)
     copy = re.search(r'<p class="si-copy">(.*?)</p>', html, re.S).group(1)
     assert copy.startswith("© ") and "DOWO UK" in copy
+    assert "v0." not in copy and "app_version" not in copy  # no version on the sign-in page
 
 
 def test_blank_footer_drops_the_panel_footer(app, client):
@@ -273,10 +274,11 @@ def test_blank_footer_drops_the_panel_footer(app, client):
     assert "si-foot" not in html and 'class="si-copy"' in html
 
 
-def test_panel_shows_cube_and_server_name_without_an_upload(client):
+def test_panel_shows_the_default_logo_without_an_upload(client):
     html = client.get("/auth/login").text
     panel = re.search(r'<section class="si-panel">(.*?)</section>', html, re.S).group(1)
-    assert "<svg" in panel and "test-server" in panel and "<img" not in panel
+    assert '<img class="si-logo-img" src="/static/logo.svg" alt="test-server"' in panel
+    assert "<svg" not in panel
 
 
 def test_panel_shows_the_uploaded_logo(app, client, settings):
@@ -667,17 +669,18 @@ def assert_codes_download(html, codes):
     assert all(code in text for code in codes)
 
 
-def test_signing_out_lands_on_the_sign_in_page_with_a_note(app, client):
+def test_signing_out_goes_straight_to_the_sign_in_page(app, client):
     add_user(app)
     login(client)
     token = csrf_of(client, "/account")
     r = client.post("/auth/logout", data={"csrf_token": token})
-    assert r.status_code == 303 and r.headers["location"] == "/auth/login?msg=signed_out"
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login"
     page = client.get(r.headers["location"])
     assert page.status_code == 200
-    assert "You have been signed out" in page.text
+    assert "signed out" not in page.text.lower()
     assert 'name="password"' in page.text  # the normal sign-in form, styled
-    assert "You have been signed out" not in client.get("/auth/login").text
+    # an old ?msg=signed_out link shows nothing either
+    assert "signed out" not in client.get("/auth/login?msg=signed_out").text.lower()
 
 
 def test_expired_note_shows_on_the_sign_in_page(client):

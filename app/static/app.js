@@ -503,8 +503,20 @@
     });
   }
 
+  // Settings: the file inputs sit behind a styled "Choose file" button; show the chosen name beside it.
+  function initUploads() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-upload-name]"), function (name) {
+      var input = document.getElementById(name.getAttribute("data-upload-name"));
+      if (!input) return;
+      input.addEventListener("change", function () {
+        name.textContent = input.files && input.files.length ? input.files[0].name : "No file chosen";
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initColours();
+    initUploads();
     initServerStats();
     initSettingsNav();
     initSchedules();

@@ -350,13 +350,13 @@ def test_blank_heartbeat_url_clears(settings, tmp_path):
 
 def test_environment_cannot_set_checking_options(settings, tmp_path, monkeypatch):
     for k, v in {"CHECK_ON_STARTUP": "false", "RANDOM_DELAY_MINUTES": "30",
-                 "HEARTBEAT_URL": "https://evil.example/", "LAYOUT_CHECK": "false",
+                 "HEARTBEAT_URL": "https://evil.example/", "LAYOUT_CHECK": "true",
                  "NAMED_VOLUMES_ALLOWED": "true", "LAYOUT_ALLOWLIST": "/x"}.items():
         monkeypatch.setenv(k, v)
     s = SettingsService(Settings(_env_file=None), Store(str(tmp_path / "d.db")), SecretBox(b"k" * 32))
     eff = s.effective()
     assert eff.check_on_startup is True and eff.random_delay_minutes == 0
-    assert eff.heartbeat_url is None and eff.layout_check is True
+    assert eff.heartbeat_url is None and eff.layout_check is False
     assert eff.named_volumes_allowed is False and eff.layout_allowlist == []
     for n in ("check_on_startup", "random_delay_minutes", "heartbeat_url",
               "layout_check", "named_volumes_allowed", "layout_allowlist"):
@@ -423,7 +423,7 @@ def test_prefetch_settings_defaults_and_bounds(settings, tmp_path):
 def _branding(**over):
     from app.settings_service import FIELDS
     form = {f.name: "" for f in FIELDS if f.section == "branding"}
-    form.update({"signin_bg": "#0b1220", "signin_colour_1": "#2496ed", "signin_colour_2": "#38bdf8",
+    form.update({"accent": "#b04ad8", "on_accent": "#ffffff", "signin_bg": "#0b1220", "signin_colour_1": "#2496ed", "signin_colour_2": "#38bdf8",
                  "signin_colour_2_at": "50", "signin_colour_3": "#2dd4bf",
                  "signin_headline_1": "One", "signin_headline_2": "Two",
                  "signin_tagline": "Line", "signin_footer": "Foot"})
@@ -501,3 +501,20 @@ def test_branding_section_after_signin():
     from app.settings_service import SECTIONS
     keys = list(SECTIONS)
     assert keys[keys.index("signin") + 1] == "branding"
+
+
+def test_button_colours_are_branding_fields():
+    from app.settings_service import FIELDS, UI_ONLY
+    by = {f.name: f for f in FIELDS}
+    for name in ("accent", "on_accent"):
+        assert by[name].section == "branding" and by[name].kind == "colour"
+        assert name in UI_ONLY
+
+
+def test_auto_delete_fields_are_on_the_checking_card():
+    from app.settings_service import FIELDS, UI_ONLY
+    by = {f.name: f for f in FIELDS}
+    assert by["auto_delete_images"].section == "checking" and by["auto_delete_images"].kind == "bool"
+    days = by["auto_delete_days"]
+    assert days.section == "checking" and days.kind == "int" and (days.minimum, days.maximum) == (1, 365)
+    assert {"auto_delete_images", "auto_delete_days"} <= UI_ONLY

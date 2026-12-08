@@ -32,7 +32,7 @@ def volume(name, dst="/x"):
 
 
 def run(containers, rules=None, **setting_kw):
-    settings = Settings(_env_file=None, **setting_kw)
+    settings = Settings(_env_file=None, **{"layout_check": True, **setting_kw})
     return layout_problems(containers, settings, lambda c: rules or Rules(), "/data", MAILCOW)
 
 
@@ -149,7 +149,15 @@ def test_view_counts_and_anchors():
 
 # --- page and dashboard -------------------------------------------------------------------
 
-from test_routes import CHECKED_AT, make_app  # noqa: E402
+from test_routes import CHECKED_AT  # noqa: E402
+from test_routes import make_app as _make_app  # noqa: E402
+
+
+def make_app(*args, **kwargs):
+    """These tests are about the layout check, so it is on (it is off by default)."""
+    app = _make_app(*args, **kwargs)
+    app.state.settings = app.state.settings.model_copy(update={"layout_check": True})
+    return app
 from auth_helpers import logged_in_client  # noqa: E402
 
 
@@ -271,7 +279,7 @@ def test_own_data_dir_with_a_trailing_slash_is_still_allowed():
 
 def test_own_registry_login_mount_is_allowed():
     # The README's REGISTRY_AUTH_FILE set-up mounts /root/.docker, where `docker login` writes.
-    settings = Settings(_env_file=None).model_copy(
+    settings = Settings(_env_file=None, layout_check=True).model_copy(
         update={"registry_auth_file": "/run/docker-auth/config.json"})
     me = make("dash", is_self=True, mounts=[bind("/root/.docker", "/run/docker-auth", ro=True)])
     assert layout_problems([me], settings, lambda c: Rules(), "/data", MAILCOW) == []
@@ -280,7 +288,7 @@ def test_own_registry_login_mount_is_allowed():
     assert [p.kind for p in layout_problems([other], settings, lambda c: Rules(), "/data", MAILCOW)] == ["bind_outside"]
     elsewhere = make("dash", is_self=True, mounts=[bind("/root/.docker", "/run/other", ro=True)])
     assert [p.kind for p in layout_problems([elsewhere], settings, lambda c: Rules(), "/data", MAILCOW)] == ["bind_outside"]
-    unset = Settings(_env_file=None)
+    unset = Settings(_env_file=None, layout_check=True)
     assert [p.kind for p in layout_problems([me], unset, lambda c: Rules(), "/data", MAILCOW)] == ["bind_outside"]
 
 
@@ -306,3 +314,20 @@ async def test_run_check_saves_when_the_image_scan_fails(settings, tmp_path, mon
     result = await run_check(app)
     assert result.unused_images is None
     assert CheckResult.from_dict(app.state.store.latest_check()[1]).unused_images is None
+
+
+def test_layout_check_is_off_by_default_with_a_note_on_when_to_turn_it_on():
+    from app.settings_service import FIELDS
+    assert Settings.model_fields["layout_check"].default is False
+    [field] = [f for f in FIELDS if f.name == "layout_check"]
+    assert field.section == "checking"
+    assert "/docker" in field.help and "separate volumes" in field.help
+
+
+def test_layout_menu_item_only_shows_when_the_check_is_on(settings, tmp_path):
+    app = _make_app(settings, tmp_path)
+    with logged_in_client(app, follow_redirects=False) as client:
+        page = client.get("/history").text
+        assert 'href="/layout"' not in page
+        app.state.settings = app.state.settings.model_copy(update={"layout_check": True})
+        assert client.get("/history").text.count('href="/layout"') == 2  # desktop and phone menus

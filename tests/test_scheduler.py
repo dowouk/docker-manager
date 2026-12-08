@@ -381,3 +381,21 @@ async def test_scheduled_check_heartbeat_survives_os_refresh_error(monkeypatch):
     app = fake_app()
     await sched_mod.scheduled_check(app)
     beat.assert_awaited_once_with(app.state.http, app.state.settings.heartbeat_url, False)
+
+
+async def test_scheduled_check_runs_the_automatic_image_clean_up(monkeypatch):
+    monkeypatch.setattr(sched_mod, "run_check", AsyncMock(return_value=object()))
+    monkeypatch.setattr(sched_mod, "check_failed", lambda r: False)
+    cleanup = AsyncMock(return_value=None)
+    monkeypatch.setattr(sched_mod, "auto_delete_images", cleanup)
+    app = fake_app()
+    await sched_mod.scheduled_check(app)
+    cleanup.assert_awaited_once_with(app)
+
+
+async def test_failed_check_skips_the_automatic_image_clean_up(monkeypatch):
+    monkeypatch.setattr(sched_mod, "run_check", AsyncMock(side_effect=RuntimeError("boom")))
+    cleanup = AsyncMock(return_value=None)
+    monkeypatch.setattr(sched_mod, "auto_delete_images", cleanup)
+    await sched_mod.scheduled_check(fake_app())
+    cleanup.assert_not_awaited()

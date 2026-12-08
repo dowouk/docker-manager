@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI
 
 from app.config import Settings
-from app.main import refresh_os, run_check
+from app.main import auto_delete_images, refresh_os, run_check
 from app.notify.notifier import check_failed
 
 log = logging.getLogger(__name__)
@@ -97,6 +97,11 @@ async def scheduled_check(app: FastAPI) -> None:
         failed = check_failed(await run_check(app))
     except Exception:  # noqa: BLE001 – keep the scheduler alive
         log.exception("Scheduled check failed")
+    else:
+        try:
+            await auto_delete_images(app)  # only when turned on in Settings, Checking
+        except Exception:  # noqa: BLE001 – the heartbeat still goes
+            log.exception("Deleting old unused images failed")
     try:
         await refresh_os(app)  # only lists what is waiting – never changes anything
     except Exception:  # noqa: BLE001 – the heartbeat still goes

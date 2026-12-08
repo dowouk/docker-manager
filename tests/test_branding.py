@@ -158,3 +158,19 @@ def test_version_changes_with_content(tmp_path):
     first = current_asset(str(tmp_path), LOGO)[1]
     save_asset(str(tmp_path), LOGO, png(20, 20))
     assert current_asset(str(tmp_path), LOGO)[1] != first
+
+
+def test_accent_defaults_to_dowo_purple_with_white_text():
+    from app.branding import accent_style
+    style = accent_style(Settings(_env_file=None))
+    assert "--accent:#b04ad8;" in style and "--on-accent:#ffffff;" in style
+    assert "--accent-hover:#9b41be;" in style  # 12% darker
+    assert "--accent-ring:rgba(176,74,216,.45);" in style and "--accent-tint:rgba(176,74,216,.16)" in style
+
+
+def test_accent_uses_saved_colours_and_ignores_bad_ones():
+    from app.branding import accent_style
+    style = accent_style(Settings(_env_file=None, accent="#2563EB", on_accent="#000000"))
+    assert "--accent:#2563eb;" in style and "--on-accent:#000000;" in style
+    bad = accent_style(Settings(_env_file=None, accent="red;x", on_accent="url(x)"))
+    assert "--accent:#b04ad8;" in bad and "--on-accent:#ffffff;" in bad and "red" not in bad

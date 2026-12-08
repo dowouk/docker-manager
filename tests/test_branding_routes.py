@@ -177,3 +177,31 @@ def test_ico_favicon_has_no_apple_touch_icon(admin, anon):
     page = anon.get("/auth/login").text
     assert 'type="image/x-icon"' in page
     assert "apple-touch-icon" not in page
+
+
+def test_upload_controls_are_styled_buttons(admin):
+    page = admin.get("/settings").text
+    logo = page[page.index('action="/settings/branding/logo"'):page.index('id="favicon-title"')]
+    # the native file box is hidden behind a project-styled "Choose file" button
+    assert '<label class="button button-quiet upload-choose" for="f-logo-file">Choose file</label>' in logo
+    assert 'class="visually-hidden upload-input"' in logo
+    assert 'class="upload-name" data-upload-name="f-logo-file">No file chosen</span>' in logo
+    # the default logo is previewed when nothing is uploaded
+    assert '<img src="/static/logo.svg"' in page
+
+
+def test_reset_sits_beside_upload_once_something_is_uploaded(admin):
+    upload(admin, "logo", png(200, 50))
+    page = admin.get("/settings").text
+    logo = page[page.index('action="/settings/branding/logo"'):page.index('id="favicon-title"')]
+    actions = logo[logo.index('class="card-actions"'):]
+    assert 'formaction="/settings/branding/logo/reset"' in actions
+    assert actions.index("Upload logo") < actions.index("Use the default logo")
+    r = admin.post("/settings/branding/logo/reset", data={"csrf_token": CSRF},
+                   files={"file": ("", b"", "application/octet-stream")})
+    assert r.status_code == 303 and r.headers["location"] == "/settings?msg=logo_reset#branding"
+
+
+def test_signed_in_pages_carry_the_button_colours(admin):
+    html_ = admin.get("/history").text
+    assert "<style>body{--accent:#b04ad8;" in html_

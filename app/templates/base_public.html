@@ -16,23 +16,14 @@
   {% set logo = branding_logo() %}
   <main class="si-page" style="{{ look.style }}">
     <section class="si-panel">
-      {% if logo %}
-      <img class="si-logo-img" src="{{ logo }}" alt="{{ server_name }}">
-      {% else %}
-      <div class="si-logo">
-        <span class="si-logo-mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>
-        </span>
-        <span class="si-logo-name">{{ server_name }}</span>
-      </div>
-      {% endif %}
+      <img class="si-logo-img" src="{{ logo or '/static/logo.svg' }}" alt="{{ server_name }}">
       <p class="si-big">{{ look.headline[0] }}<br><span class="si-grad">{{ look.headline[1] }}</span></p>
       <p class="si-tag">{% for line in look.tagline %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
       {% if look.footer %}<p class="si-foot">{{ look.footer }}</p>{% endif %}
     </section>
     <section class="si-side">
       <div class="si-form">{% block content %}{% endblock %}</div>
-      <p class="si-copy">© {{ current_year() }} <a href="https://github.com/dowouk/docker-manager">DOWO UK</a> · v{{ app_version }}</p>
+      <p class="si-copy">© {{ current_year() }} <a href="https://github.com/dowouk/docker-manager">DOWO UK</a></p>
     </section>
   </main>
 </body>

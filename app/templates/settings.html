@@ -111,45 +111,43 @@
     {% set logo_error = branding_error[1] if branding_error and branding_error[0] == "logo" else none %}
     {% set favicon_error = branding_error[1] if branding_error and branding_error[0] == "favicon" else none %}
     <h3 class="subhead" id="logo-title">Logo</h3>
-    {% if logo %}<div class="logo-preview" style="{{ signin_look().style }}"><img src="{{ logo }}" alt="The uploaded logo"></div>{% endif %}
+    <div class="logo-preview" style="{{ signin_look().style }}"><img src="{{ logo or '/static/logo.svg' }}" alt="{{ 'The uploaded logo' if logo else 'The default logo' }}"></div>
     <form method="post" action="/settings/branding/logo" enctype="multipart/form-data" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <div class="field{% if logo_error %} field-invalid{% endif %}">
-        <label for="f-logo-file">Logo file</label>
-        <input class="input" id="f-logo-file" name="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"{% if logo_error %} aria-invalid="true"{% endif %} aria-describedby="h-logo-file">
+        <span class="field-label" id="l-logo-file">Logo file</span>
+        <div class="upload">
+          <input class="visually-hidden upload-input" id="f-logo-file" name="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"{% if logo_error %} aria-invalid="true"{% endif %} aria-labelledby="l-logo-file" aria-describedby="h-logo-file">
+          <label class="button button-quiet upload-choose" for="f-logo-file">Choose file</label>
+          <span class="upload-name" data-upload-name="f-logo-file">No file chosen</span>
+        </div>
         {% if logo_error %}<p class="field-error" role="alert">{{ logo_error }}</p>{% endif %}
-        <p class="field-help" id="h-logo-file">Shown at the top left of the sign-in panel, 44 px high. The panel is dark, so a white or light logo works best. PNG, JPEG, WebP or SVG, up to 512 KB.</p>
+        <p class="field-help" id="h-logo-file">Shown at the top left of the sign-in panel, 48 px high. The panel is dark, so a white or light logo works best. PNG, JPEG, WebP or SVG, up to 512 KB.</p>
       </div>
       <div class="card-actions">
         <button type="submit" class="button button-accent">Upload logo</button>
+        {% if logo %}<button type="submit" class="button button-quiet" formaction="/settings/branding/logo/reset">Use the default logo</button>{% endif %}
       </div>
     </form>
-    {% if logo %}
-    <form method="post" action="/settings/branding/logo/reset" class="settings-test">
-      <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <button type="submit" class="button button-quiet button-small">Use the default logo</button>
-    </form>
-    {% endif %}
     <h3 class="subhead" id="favicon-title">Favicon</h3>
     <form method="post" action="/settings/branding/favicon" enctype="multipart/form-data" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <div class="field{% if favicon_error %} field-invalid{% endif %}">
-        <label for="f-favicon-file">Favicon file</label>
-        <input class="input" id="f-favicon-file" name="file" type="file" accept=".png,.ico,.svg,image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml"{% if favicon_error %} aria-invalid="true"{% endif %} aria-describedby="h-favicon-file">
+        <span class="field-label" id="l-favicon-file">Favicon file</span>
+        <div class="upload">
+          <img class="favicon-preview" src="{{ favicon_url or '/static/icon-512.png' }}" alt="{{ 'The uploaded favicon' if favicon_url else 'The default favicon' }}" width="32" height="32">
+          <input class="visually-hidden upload-input" id="f-favicon-file" name="file" type="file" accept=".png,.ico,.svg,image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml"{% if favicon_error %} aria-invalid="true"{% endif %} aria-labelledby="l-favicon-file" aria-describedby="h-favicon-file">
+          <label class="button button-quiet upload-choose" for="f-favicon-file">Choose file</label>
+          <span class="upload-name" data-upload-name="f-favicon-file">No file chosen</span>
+        </div>
         {% if favicon_error %}<p class="field-error" role="alert">{{ favicon_error }}</p>{% endif %}
         <p class="field-help" id="h-favicon-file">The icon in the browser tab, on every page. A 512 px square PNG works best. PNG, ICO or SVG, up to 256 KB.</p>
       </div>
       <div class="card-actions">
         <button type="submit" class="button button-accent">Upload favicon</button>
+        {% if favicon_url %}<button type="submit" class="button button-quiet" formaction="/settings/branding/favicon/reset">Use the default icon</button>{% endif %}
       </div>
     </form>
-    {% if favicon_url %}
-    <form method="post" action="/settings/branding/favicon/reset" class="settings-test">
-      <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <img class="favicon-preview" src="{{ favicon_url }}" alt="The uploaded favicon" width="32" height="32">
-      <button type="submit" class="button button-quiet button-small">Use the default icon</button>
-    </form>
-    {% endif %}
     {% endif %}
     {% if key == "signin" %}
     <div class="field">

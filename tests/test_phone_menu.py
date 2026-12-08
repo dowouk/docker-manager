@@ -42,7 +42,7 @@ def test_viewer_menu_has_the_desktop_links_without_admin_ones(settings, tmp_path
     with logged_in_client(app, Role.VIEWER) as c:
         html = c.get("/history").text
     assert hrefs(phone_nav(html)) == hrefs(desktop_nav(html))
-    assert hrefs(phone_nav(html)) == ["/", "/history", "/layout", "/images", "/server"]
+    assert hrefs(phone_nav(html)) == ["/", "/history", "/images", "/server", "/help"]  # Layout is off by default
 
 
 def test_admin_menu_includes_users_and_settings(settings, tmp_path):

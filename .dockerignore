@@ -12,6 +12,5 @@ docs
 examples
 tests
 .env
-README.md
 Dockerfile
 .dockerignore

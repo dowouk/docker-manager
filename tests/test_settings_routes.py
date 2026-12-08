@@ -288,10 +288,10 @@ def test_admin_legacy_option_only_while_current(client, app):
 def test_new_checking_options_show_ticked_when_never_saved(client):
     import re
     html = client.get("/settings").text
-    for name in ("check_on_startup", "layout_check"):
+    for name in ("check_on_startup",):
         tag = re.search(rf'<input[^>]*id="f-{name}"[^>]*>', html).group(0)
         assert " checked" in tag
-    for name in ("named_volumes_allowed",):
+    for name in ("layout_check", "named_volumes_allowed"):
         assert " checked" not in re.search(rf'<input[^>]*id="f-{name}"[^>]*>', html).group(0)
 
 
