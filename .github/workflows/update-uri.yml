@@ -11,14 +11,17 @@
 # `Theme Name:` header in style.css, at any depth outside vendor/ and
 # node_modules/. A repo with neither passes with nothing to check.
 #
-# Sync commits carry [skip ci], so this first runs on the repo's next push or
-# pull request, or by hand from the Actions tab.
+# The header only matters once a version ships, so the check runs on release
+# pull requests (a `release/…` branch into main, as the dowo:release skill
+# opens) and by hand from the Actions tab. On every other pull request the job
+# is skipped, which costs no Actions minutes. A pull request can only be
+# filtered by its base branch, so the head branch is checked in the job's `if`.
 
 name: Update URI
 
 on:
-  push:
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +29,7 @@ permissions:
 
 jobs:
   update-uri:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
 
     steps:

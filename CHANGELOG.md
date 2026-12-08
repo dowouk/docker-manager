@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Submitting a form after your session has expired takes you to the sign-in page with a message, instead of showing `{"detail":"Not signed in"}`.
 - Signing out or signing in from a page that has gone stale takes you to the sign-in page with a message, instead of showing `{"detail":"Invalid or missing CSRF token"}`.
 
+## [0.7.2] - 2026-12-07
+
+### Changed
+
+- Updated dependencies: cryptography 51, uvicorn 0.56.
+
+## [0.7.1] - 2026-12-01
+
+### Changed
+
+- Updated dependencies: uvicorn 0.55.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
