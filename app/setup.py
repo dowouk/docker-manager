@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 TOKEN_FILE = "setup-token"
 IP_LIMIT = 20
 WINDOW = timedelta(minutes=15)
-CLOSED_MESSAGE = "Setup has already been completed – sign in"
+CLOSED_MESSAGE = "Setup has already been completed - sign in"
 _SYSTEM = "system"
 MAX_PASSWORD_FILE = 4096
 _TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -323,7 +323,7 @@ def setup_routes(app: FastAPI) -> None:
         ip = ip_of(request)
         if setup().locked(ip):
             return page(request, "token", 429,
-                        error="Too many attempts – try again in 15 minutes.")
+                        error="Too many attempts - try again in 15 minutes.")
         if not setup().check_token(token, ip):
             if setup().just_blocked(ip):  # only the block is audited, not every guess
                 app.state.store.add_audit(ip, "setup", "Setup token refused: address blocked")

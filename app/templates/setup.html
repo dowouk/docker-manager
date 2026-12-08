@@ -17,14 +17,14 @@
     <label for="token">Setup token</label>
     <input class="input" id="token" name="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
   </div>
-  <button type="submit" class="button button-accent button-block">Continue</button>
+  <button type="submit" class="si-btn">Continue</button>
 </form>
 {% else %}
 <h1 class="auth-title">Create the first Admin</h1>
 {% if entra %}
 <form method="post" action="/setup/entra" class="auth-form">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <button type="submit" class="button button-accent button-block">Sign in with Microsoft</button>
+  <button type="submit" class="si-ms"><i aria-hidden="true"><b></b><b></b><b></b><b></b></i>Sign in with Microsoft</button>
 </form>
 <p class="lede">Or create a local account:</p>
 {% endif %}
@@ -49,7 +49,7 @@
     <input class="input" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required>
     {% if errors and errors.confirm_password %}<p class="field-error" role="alert">{{ errors.confirm_password }}</p>{% endif %}
   </div>
-  <button type="submit" class="button {% if entra %}button-quiet{% else %}button-accent{% endif %} button-block">Create Admin</button>
+  <button type="submit" class="si-btn{% if entra %} si-btn-quiet{% endif %}">Create Admin</button>
 </form>
 {% endif %}
 {% endblock %}

@@ -47,5 +47,5 @@ def password_problem(plain: str) -> str | None:
     if len(plain) < MIN_LENGTH:
         return f"Use at least {MIN_LENGTH} characters"
     if plain.lower() in _common():
-        return "That password is too common – choose another"
+        return "That password is too common - choose another"
     return None

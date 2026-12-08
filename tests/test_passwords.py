@@ -31,7 +31,7 @@ def test_common_rejected_case_insensitive():
         line.strip() for line in _list_path().read_text(encoding="utf-8").splitlines()
         if len(line.strip()) >= 12
     )
-    assert password_problem(entry.upper()) == "That password is too common – choose another"
+    assert password_problem(entry.upper()) == "That password is too common - choose another"
 
 
 def test_ok():

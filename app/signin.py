@@ -26,7 +26,7 @@ ACCOUNT_LIMIT = 5
 IP_LIMIT = 20
 WINDOW = timedelta(minutes=15)
 PENDING_TTL = timedelta(minutes=5)
-LOCKED_MESSAGE = "Too many attempts – try again in 15 minutes."
+LOCKED_MESSAGE = "Too many attempts - try again in 15 minutes."
 BAD_CREDENTIALS = "Email or password is wrong"
 BAD_CODE = "That code isn't right"
 NO_STORE = {"Cache-Control": "no-store"}
