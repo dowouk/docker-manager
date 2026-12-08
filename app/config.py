@@ -9,7 +9,9 @@ log = logging.getLogger(__name__)
 
 # Sign-in page colour defaults, shared with the branding code (which must not import from here the other way).
 SIGNIN_COLOUR_DEFAULTS = {"signin_bg": "#0b1220", "signin_colour_1": "#2496ed",
-                          "signin_colour_2": "#38bdf8", "signin_colour_3": "#2dd4bf"}
+                          "signin_colour_2": "#38bdf8", "signin_colour_3": "#2dd4bf",
+                          # Buttons across the dashboard: DOWO Purple, with white text
+                          "accent": "#b04ad8", "on_accent": "#ffffff"}
 
 
 class Settings(BaseSettings):
@@ -52,6 +54,8 @@ class Settings(BaseSettings):
     prefetch_updates: bool = True
     unused_images_warn_gb: float = 10
     # Branding options: set from the settings page, not the environment
+    accent: str = SIGNIN_COLOUR_DEFAULTS["accent"]
+    on_accent: str = SIGNIN_COLOUR_DEFAULTS["on_accent"]
     signin_bg: str = SIGNIN_COLOUR_DEFAULTS["signin_bg"]
     signin_colour_1: str = SIGNIN_COLOUR_DEFAULTS["signin_colour_1"]
     signin_colour_2: str | None = SIGNIN_COLOUR_DEFAULTS["signin_colour_2"]

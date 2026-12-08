@@ -33,7 +33,7 @@ from app.compose_edit import (
 )
 from app.branding import (
     FAVICON, LOGO, Asset, UploadRejected, asset_url, branding_logo, current_asset,
-    favicon_links, remove_asset, save_asset, signin_look,
+    accent_style, favicon_links, remove_asset, save_asset, signin_look,
 )
 from app.config import Settings, get_settings
 from app.notify.channels import (
@@ -671,6 +671,7 @@ def create_app(
         nav_counts=nav_counts,
         server_name=app.state.settings.server_name,
         signin_look=lambda: signin_look(app.state.settings),
+        accent_style=lambda: accent_style(app.state.settings),
         branding_logo=lambda: branding_logo(app.state.settings.data_dir),
         favicon_links=lambda: favicon_links(app.state.settings.data_dir),
         app_version=__version__,

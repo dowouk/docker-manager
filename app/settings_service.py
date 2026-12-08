@@ -25,7 +25,7 @@ UI_ONLY = frozenset({"local_sign_in", "hide_local_for_non_admins", "gravatar",
                      "prefetch_updates", "unused_images_warn_gb",
                      "signin_bg", "signin_colour_1", "signin_colour_2", "signin_colour_2_at",
                      "signin_colour_3", "signin_headline_1", "signin_headline_2",
-                     "signin_tagline", "signin_footer"})
+                     "signin_tagline", "signin_footer", "accent", "on_accent"})
 MAX_ALLOWLIST = 50
 MAX_HEARTBEAT_URL = 2000
 LOCAL_OFF_MESSAGE = "Turn on Microsoft sign-in first, or you won't be able to sign in"
@@ -80,6 +80,10 @@ FIELDS: list[Field] = [
           "From your Microsoft Entra app registration.", optional=True),
     Field("azure_client_secret", "Client secret", "signin", "secret",
           "Leave blank to keep the saved one."),
+    Field("accent", "Button colour", "branding", "colour",
+          "Main buttons across the dashboard, such as Check now, and the focus ring."),
+    Field("on_accent", "Button text colour", "branding", "colour",
+          "The text on those buttons. Pick one that reads clearly on the button colour."),
     Field("signin_bg", "Background", "branding", "colour",
           "The dark panel behind the logo and headline."),
     Field("signin_colour_1", "Gradient start", "branding", "colour",

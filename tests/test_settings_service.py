@@ -423,7 +423,7 @@ def test_prefetch_settings_defaults_and_bounds(settings, tmp_path):
 def _branding(**over):
     from app.settings_service import FIELDS
     form = {f.name: "" for f in FIELDS if f.section == "branding"}
-    form.update({"signin_bg": "#0b1220", "signin_colour_1": "#2496ed", "signin_colour_2": "#38bdf8",
+    form.update({"accent": "#b04ad8", "on_accent": "#ffffff", "signin_bg": "#0b1220", "signin_colour_1": "#2496ed", "signin_colour_2": "#38bdf8",
                  "signin_colour_2_at": "50", "signin_colour_3": "#2dd4bf",
                  "signin_headline_1": "One", "signin_headline_2": "Two",
                  "signin_tagline": "Line", "signin_footer": "Foot"})
@@ -501,3 +501,11 @@ def test_branding_section_after_signin():
     from app.settings_service import SECTIONS
     keys = list(SECTIONS)
     assert keys[keys.index("signin") + 1] == "branding"
+
+
+def test_button_colours_are_branding_fields():
+    from app.settings_service import FIELDS, UI_ONLY
+    by = {f.name: f for f in FIELDS}
+    for name in ("accent", "on_accent"):
+        assert by[name].section == "branding" and by[name].kind == "colour"
+        assert name in UI_ONLY

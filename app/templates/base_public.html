@@ -16,14 +16,7 @@
   {% set logo = branding_logo() %}
   <main class="si-page" style="{{ look.style }}">
     <section class="si-panel">
-      {% if logo %}
-      <img class="si-logo-img" src="{{ logo }}" alt="{{ server_name }}">
-      {% else %}
-      <div class="si-logo">
-        <img class="si-logo-icon" src="/static/icon.svg" alt="" width="48" height="48">
-        <span class="si-logo-name">{{ server_name }}</span>
-      </div>
-      {% endif %}
+      <img class="si-logo-img" src="{{ logo or '/static/logo.svg' }}" alt="{{ server_name }}">
       <p class="si-big">{{ look.headline[0] }}<br><span class="si-grad">{{ look.headline[1] }}</span></p>
       <p class="si-tag">{% for line in look.tagline %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
       {% if look.footer %}<p class="si-foot">{{ look.footer }}</p>{% endif %}

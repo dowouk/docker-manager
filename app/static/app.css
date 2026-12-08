@@ -388,7 +388,11 @@ table.data { width: 100%; border-collapse: collapse; }
 .colour-field input[type="color"] { width: 2.5rem; height: 2.25rem; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; cursor: pointer; }
 .logo-preview { display: inline-block; margin: 0 0 12px; padding: 16px 20px; border-radius: 8px; background: var(--si-bg); }
 .logo-preview img { display: block; height: 48px; width: auto; max-width: 100%; }
-.favicon-preview { width: 32px; height: 32px; object-fit: contain; }
+.favicon-preview { width: 32px; height: 32px; object-fit: contain; flex: none; }
+.upload { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.upload-choose { cursor: pointer; }
+.upload:has(.upload-input:focus-visible) .upload-choose { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.upload-name { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
 .schedule-time label { font-weight: 500; color: var(--fg-strong); }
 .schedule-js [data-mode][hidden] { display: none; }
 .choice:has(input:disabled) { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
@@ -528,9 +532,6 @@ dialog form[method="dialog"] { margin-top: 12px; }
   background: radial-gradient(circle at 85% 10%, var(--si-glow-1), transparent 45%),
     radial-gradient(circle at 30% 120%, var(--si-glow-3), transparent 50%), var(--si-bg); }
 .si-logo-img { display: block; align-self: flex-start; height: 48px; width: auto; max-width: 100%; }
-.si-logo { display: flex; align-items: center; gap: 12px; align-self: flex-start; min-height: 48px;
-  font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
-.si-logo-icon { display: block; flex: none; width: 48px; height: 48px; }
 .si-big { margin: auto 0 .3em; color: inherit; font: 400 60px/.98 "Anton", Impact, sans-serif;
   letter-spacing: normal; text-transform: uppercase; overflow-wrap: anywhere; }
 .si-grad { background: var(--si-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }

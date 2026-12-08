@@ -10,12 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - The Containers menu item shows how many container updates are waiting.
+- Admins can set the colour of the dashboard's main buttons and their text in Settings under Branding.
 
 ### Changed
 
 - The header and the sign-in page show the Docker Manager icon, and the header's second line reads "Docker Manager".
 - The sign-in page logo is 48 px high, and the sign-in page no longer shows the version.
 - Signing out goes straight to the sign-in page, with no "You have been signed out" message.
+- The main buttons are DOWO Purple with white text by default.
+- The sign-in page shows the DOWO Docker Manager logo until another one is uploaded.
+- The logo and favicon uploads in Settings use the dashboard's own buttons, with the reset button beside the upload button.
 
 ## [0.7.3] - 2026-12-08
 

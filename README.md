@@ -607,7 +607,8 @@ The sign-in, setup, invite and two-step pages share one layout: a dark panel on 
 - **Headline** – two lines. The first is plain; the second is drawn in the gradient.
 - **Strapline** – up to two lines under the headline.
 - **Footer text** – shown at the foot of the panel. Leave it blank to hide it.
-- **Logo** – shown at the top left of the panel, 48 px high. The panel is dark, so a white or light logo reads best. PNG, JPEG, WebP or SVG, up to 512 KB.
+- **Button colour** and **Button text colour** – the dashboard's main buttons, such as Check now. Pick a text colour that reads clearly on the button.
+- **Logo** – shown at the top left of the panel, 48 px high, the DOWO Docker Manager logo until you upload one. The panel is dark, so a white or light logo reads best. PNG, JPEG, WebP or SVG, up to 512 KB.
 - **Favicon** – the icon in the browser tab on every page. Use a square image; a 512 px PNG works best. PNG, ICO or SVG, up to 256 KB.
 
 Once you have uploaded your own, **Use the default logo** and **Use the default icon** put the originals back. The server name (`SERVER_NAME`) is shown on the page and in the email, and defaults to `DOWO Docker Manager`.

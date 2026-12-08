@@ -49,6 +49,16 @@ def signin_look(settings: Settings) -> dict:
     }
 
 
+def accent_style(settings: Settings) -> str:
+    """CSS custom properties for the dashboard's main button colour, from validated #rrggbb values only."""
+    accent = _colour(settings.accent, "accent")
+    on_accent = _colour(settings.on_accent, "on_accent")
+    r, g, b = (int(accent[i:i + 2], 16) for i in (1, 3, 5))
+    hover = "#" + "".join(f"{round(c * 0.88):02x}" for c in (r, g, b))  # 12% darker
+    return (f"--accent:{accent};--accent-hover:{hover};--on-accent:{on_accent};"
+            f"--accent-ring:{_rgba(accent, .45)};--accent-tint:{_rgba(accent, .16)}")
+
+
 # --- logo and favicon uploads ---------------------------------------------------------------
 
 MEDIA_TYPES = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp",

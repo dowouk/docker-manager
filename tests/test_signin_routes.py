@@ -274,10 +274,10 @@ def test_blank_footer_drops_the_panel_footer(app, client):
     assert "si-foot" not in html and 'class="si-copy"' in html
 
 
-def test_panel_shows_the_icon_and_server_name_without_an_upload(client):
+def test_panel_shows_the_default_logo_without_an_upload(client):
     html = client.get("/auth/login").text
     panel = re.search(r'<section class="si-panel">(.*?)</section>', html, re.S).group(1)
-    assert '<img class="si-logo-icon" src="/static/icon.svg" alt=""' in panel and ">test-server<" in panel
+    assert '<img class="si-logo-img" src="/static/logo.svg" alt="test-server"' in panel
     assert "<svg" not in panel
 
 
