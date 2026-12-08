@@ -21,7 +21,7 @@
 - UK English. Interface copy on the signed-out pages (shown in Satoshi) uses a spaced hyphen ` - `, not an en dash. Code comments, docs and the CHANGELOG keep en dashes, and never use em dashes.
 - No requests to third-party servers from any page. All fonts and images are served by the app.
 - Satoshi files are Fontshare's own, byte for byte, with `Satoshi-FFL.txt` beside them. Anton is OFL, with `Anton-OFL.txt`.
-- Nothing DOWO-specific ships, apart from the existing right-hand footer credit `© {year} DOWO UK`.
+- The only DOWO-specific things that ship are the right-hand footer credit `© {year} DOWO UK`, the default name "DOWO Docker Manager" and the default favicon (DOWO's Docker Manager icon). The sign-in colours and logo are Docker Manager's own.
 - The signed-out pages are light only (`color-scheme: light`). The signed-in app keeps Geist and its themes.
 - Commit messages are plain English saying what changed. No `Co-Authored-By` trailers or "Generated with" lines. Don't bump the version.
 - Run the full suite with `.venv/bin/pytest -q`. If there's no `.venv`, use `python -m pytest -q`.
@@ -98,7 +98,7 @@ def test_html_get_has_no_expired_note(client_app):
   - `signin_headline_1: str = "Every container."`
   - `signin_headline_2: str = "Always up to date."`
   - `signin_tagline: Annotated[list[str], NoDecode] = ["Updates for this server, in one place.", "What's new, what changed and what's next."]`
-  - `signin_footer: str | None = "Docker Manager"`
+  - `signin_footer: str | None = "DOWO Docker Manager"`
 - Produces `SECTIONS["branding"] == "Branding"`, ordered right after `"signin"`.
 - Produces `Field.kind` gaining `"colour"` and `"lines"`.
 
@@ -110,12 +110,14 @@ def test_html_get_has_no_expired_note(client_app):
   - `test_tagline_at_most_two_lines`: `"a\nb"` is stored as `["a", "b"]`; `"a\nb\nc"` is an error; blank lines are dropped; `""` is an error.
   - `test_branding_fields_are_never_locked_by_env`: set the environment variable `SIGNIN_BG=#ffffff`; `locked("signin_bg")` is `None`.
   - `test_blank_footer_clears`: `signin_footer=""` gives `None`.
+  - `test_default_name`: `Settings(_env_file=None)` without `SERVER_NAME` has `server_name == "DOWO Docker Manager"` and `signin_footer == "DOWO Docker Manager"`.
   - `test_branding_section_after_signin`: `list(SECTIONS)` places `"branding"` right after `"signin"`.
 
 - [ ] **Step 2: Run them and check they fail.**
 
 - [ ] **Step 3: Implement.**
   - Add the attributes to `Settings`. Add `signin_tagline` to the `_split_commas` validator's sibling as its own `mode="before"` validator, which splits a string on newlines.
+  - Change the `server_name` default to `"DOWO Docker Manager"`. Search the tests for anything that assumed `"Docker Manager"` as the default name.
   - Add all nine names to `UI_ONLY`.
   - Add the `FIELDS`, with `section="branding"`, in the table's order. Labels and help text:
     - "Background" – "The dark panel behind the logo and headline."
@@ -240,7 +242,8 @@ def test_html_get_has_no_expired_note(client_app):
     - `ico` – `image/x-icon`
     - `svg` – `image/svg+xml`
   - **`favicon_links()`:**
-    - **No upload:** today's three links (icon `.ico` at sizes `16x16 32x32`, icon PNG at `512x512`, `apple-touch-icon` PNG).
+    - **No upload:** the default links – icon `/static/favicon.ico` at sizes `16x16 32x32`, icon `/static/icon-512.png` at `512x512`, and `apple-touch-icon` `/static/icon-180.png`.
+  - **Default icon files:** copy DOWO's Docker Manager icons from `../dowo-branding/assets/apps/docker-manager/` over `app/static/favicon.ico` and `app/static/icon-512.png`, and add `app/static/icon-180.png`. Check `grep -rn icon-512 app` for other users, such as a web manifest or emails, and keep them working.
     - **Upload:** one `icon` link with `type`, plus an `apple-touch-icon` when the upload is a PNG.
   - **Templates:** `base.html` and `base_public.html` loop over `favicon_links()` in place of their hard-coded links.
   - **Settings card:** in the Branding card of `settings.html`, after the fields form, add two small forms with `enctype="multipart/form-data"`, a file input (`accept` matching the types) and a reset button, shown only when an upload exists. For the logo, show a preview (`<img>` on a `--si-bg` swatch).
@@ -278,7 +281,7 @@ def test_html_get_has_no_expired_note(client_app):
     - **Microsoft and local:** the page has `class="si-ms"` ("Sign in with Microsoft"), then `class="si-or"`, then the email field, in that order (compare `.index()` positions).
     - **Local only (Entra not configured):** no `si-ms` and no `si-or`.
     - **Hide-local on with Entra:** the `<details>` disclosure is present, and `si-or` is inside it or absent; choose one and pin it.
-    - **Panel and footers:** the `si-page` element carries `style="--si-bg:#0b1220;`, the headline texts, the two strapline lines with `<br>` between them and none at the ends, `Docker Manager` in `class="si-foot"`, and `© ` with `DOWO UK` in `class="si-copy"`.
+    - **Panel and footers:** the `si-page` element carries `style="--si-bg:#0b1220;`, the headline texts, the two strapline lines with `<br>` between them and none at the ends, `DOWO Docker Manager` in `class="si-foot"`, and `© ` with `DOWO UK` in `class="si-copy"`.
     - **Blank footer:** after saving `signin_footer=""`, there is no `si-foot` element.
     - **Uploaded logo:** the panel shows `<img` with `/branding/logo?v=` and not the server name. With no upload, it shows the cube SVG and `test-server`.
     - **Title and theme:** `<title>Sign in - test-server</title>`, and the page has no `data-theme`.
@@ -365,11 +368,11 @@ def test_html_get_has_no_expired_note(client_app):
   - what each colour does;
   - the logo and favicon limits.
 
-  Don't mention DOWO's own colours.
+  Update the `SERVER_NAME` default in the settings table to `DOWO Docker Manager`. Don't mention DOWO's own colours.
 
 - [ ] **Step 2: CHANGELOG.** Use the `dowo:changelog` skill to add entries under `[Unreleased]`:
   - Added: the branded split sign-in page with its colour, text, logo and favicon settings.
-  - Changed: the signed-out pages use Anton and Satoshi.
+  - Changed: the signed-out pages use Anton and Satoshi; the default name is "DOWO Docker Manager"; the default favicon is the DOWO Docker Manager icon.
   - Fixed: an expired session no longer shows `{"detail":"Not signed in"}` after submitting a form.
 
 - [ ] **Step 3: Run the full suite** – `.venv/bin/pytest -q`, including the CHANGELOG and version check.
