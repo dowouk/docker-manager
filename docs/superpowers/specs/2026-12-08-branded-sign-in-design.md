@@ -127,6 +127,11 @@ This follows the dowo-branding mock-up (`.wsx-au` and friends) at real sizes, 1 
 - Sign-in page renders: Microsoft only, local only, both (divider present), hide-local disclosure, expired note, custom footer, blank footer hidden.
 - Packaging: the new font files and licences are in the image.
 
+## Changes after approval (owner, 2026-12-08)
+
+- The default name is **DOWO Docker Manager**: the `server_name` default (`app/config.py`, README table) and the `signin_footer` default.
+- The bundled default favicon is DOWO's Docker Manager icon from `../dowo-branding/assets/apps/docker-manager/` (`favicon.ico`, `icon-512.png`, and `icon-180.png` as the apple-touch-icon), replacing `app/static/favicon.ico` and `app/static/icon-512.png`. An uploaded favicon still replaces it. This relaxes the "nothing DOWO-specific ships" rule for the name and favicon only; the sign-in colours and logo stay Docker Manager's own.
+
 ## Calls made after the builder check
 
 - The session middleware drops an expired session before the auth guard sees it, so "expired" can't be told apart from "never signed in". Use the fallback: show the expired note on any redirect from a non-GET form submission, and never on a GET.
