@@ -657,10 +657,15 @@ def create_app(
     def nav_counts() -> dict[str, int]:
         """Menu badge numbers from what is already stored; never runs a check, and any failure hides them."""
         try:
-            return view.nav_counts(osupdates.load_status(app.state.store), _latest(app))
+            latest = _latest(app)
+            counts = view.nav_counts(osupdates.load_status(app.state.store), latest)
+            # The same count as the Server page's "Container updates": skipped ones left out
+            counts["containers"] = (
+                update_count(skips_mod.visible_result(latest, app.state.skips)[0]) if latest else 0)
+            return counts
         except Exception:
             log.warning("Couldn't work out the menu badges", exc_info=True)
-            return {"server": 0, "images": 0}
+            return {"containers": 0, "server": 0, "images": 0}
 
     env.globals.update(
         nav_counts=nav_counts,

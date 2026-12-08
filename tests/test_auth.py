@@ -24,7 +24,7 @@ from auth_helpers import BARE_AUTH_ROUTES, CSRF, assert_all_routes_guarded, logg
 CALLS: list[str] = []
 
 
-SIGNED_OUT = "/auth/login?msg=signed_out"
+SIGNED_OUT = "/auth/login"
 
 
 def make_app(settings, setup_open=lambda: False) -> FastAPI:

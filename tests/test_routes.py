@@ -1120,7 +1120,7 @@ def test_footer_shows_copyright_link_and_version(client_for, seeded):
     page = anon.get("/auth/login").text
     copy = page[page.index('<p class="si-copy">'):]
     assert '<a href="https://github.com/dowouk/docker-manager">DOWO UK</a>' in copy
-    assert f"v{app_pkg.__version__}" in copy and '<footer class="site-footer"' not in page
+    assert f"v{app_pkg.__version__}" not in page and '<footer class="site-footer"' not in page
 
 
 def test_last_checked_is_in_the_page_not_the_header(client_for, seeded):
@@ -1735,3 +1735,12 @@ def test_dashboard_unused_images_card_without_a_scan(client_for, seeded, no_proc
     summary = _summary(c.get("/").text)
     images = summary[summary.index("stat-images"):]
     assert '<span class="stat-number">–</span>' in images and "to free" not in images
+
+
+def test_header_shows_the_icon_and_docker_manager(client_for):
+    c, _ = client_for()
+    html = c.get("/history").text
+    brand = re.search(r'<a href="/" class="brand">(.*?)</a>', html, re.S).group(1)
+    assert '<img class="brand-icon" src="/static/icon.svg" alt=""' in brand
+    assert '<span class="brand-sub">Docker Manager</span>' in brand
+    assert "Container updates" not in brand and "<svg" not in brand

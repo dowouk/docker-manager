@@ -5,6 +5,18 @@ All notable changes to Docker Manager are recorded in this file.
 The format is based on [Keep a Change Log](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The Containers menu item shows how many container updates are waiting.
+
+### Changed
+
+- The header and the sign-in page show the Docker Manager icon, and the header's second line reads "Docker Manager".
+- The sign-in page logo is 48 px high, and the sign-in page no longer shows the version.
+- Signing out goes straight to the sign-in page, with no "You have been signed out" message.
+
 ## [0.7.3] - 2026-12-08
 
 ### Added

@@ -90,7 +90,6 @@ def complete_sign_in(request: Request, rec: UserRecord, method: str = "local") -
 
 
 SIGNIN_NOTES = {
-    "signed_out": "You have been signed out.",
     "expired": "Your session has expired - sign in again.",
 }
 

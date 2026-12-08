@@ -11,7 +11,7 @@ from app.osupdates import NOT_SUPPORTED, OsStatus
 from app.roles import Role
 from auth_helpers import logged_in_client
 from test_os_routes import os_status, server_app
-from test_routes import CHECKED_AT, make_app
+from test_routes import CHECKED_AT, compose_file, make_app, seeded  # noqa: F401 – fixtures
 
 
 def nav(html: str) -> str:
@@ -94,3 +94,25 @@ def test_no_badges_when_signed_out(settings, tmp_path):
         r = c.get("/auth/login")
     assert r.status_code == 200
     assert "nav-badge" not in r.text
+
+
+def test_containers_badge_counts_updates_waiting(settings, tmp_path, seeded):
+    from app import skips as skips_mod
+    from app.digest import update_count
+
+    app = make_app(settings, tmp_path, result=seeded)
+    expected = update_count(skips_mod.visible_result(seeded, app.state.skips)[0])
+    assert expected > 0
+    s = "" if expected == 1 else "s"
+    with logged_in_client(app, Role.VIEWER) as c:
+        html = c.get("/history").text
+    assert (f'class="nav-badge nav-badge-update">{expected}<span class="visually-hidden">'
+            f' container update{s} waiting</span>') in link(html, "/")
+    assert f'{expected}<span class="visually-hidden"> container</span> update{s}' in html  # phone menu
+    assert "nav-menu-dot" in html
+
+
+def test_containers_badge_hidden_without_updates(settings, tmp_path):
+    app = make_app(settings, tmp_path, result=CheckResult(CHECKED_AT, []))
+    with logged_in_client(app, Role.VIEWER) as c:
+        assert "nav-badge" not in link(c.get("/history").text, "/")
