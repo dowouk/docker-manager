@@ -2,8 +2,16 @@
 # Auto-merges Dependabot's grouped dev-tool PRs, synced to every repo from
 # dowouk/.github (workflows/). Only the Composer and Python development groups
 # are merged automatically: they are tooling (linters, test runners) that never
-# ships. Merging is switched on with `gh pr merge --auto --squash`, so GitHub
-# still waits for the required checks to pass before it merges.
+# ships.
+#
+# GitHub's own auto-merge (`gh pr merge --auto`) is not used. Private repos on
+# GitHub Free can't have required checks, so it merges at once, even with
+# failing tests. Instead this job waits for every other check on the PR to
+# finish (up to 30 minutes) and squash-merges only if they all passed or were
+# skipped. Otherwise it leaves the PR open and fails, and the weekly
+# "Dependency updates available" issue lists it as a stuck auto-merge after
+# 48 hours. A repo with no other checks, or only skipped ones (no CI), has
+# nothing to wait for, so its PRs merge untested.
 #
 # Everything else waits for a person. npm development packages build the
 # CSS and JS that several repos ship, so a bad bump reaches users. GitHub
@@ -18,21 +26,82 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  checks: read
+  statuses: read
+  actions: read
+
+# A new commit on the PR cancels the wait for the old one.
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   auto-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
-      - name: Enable auto-merge
+      - name: Merge once the other checks pass
         if: contains(fromJSON('["composer-development","pip-development"]'), steps.metadata.outputs.dependency-group)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR_URL"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          POLL_SECONDS: 30
+          WAIT_SECONDS: 1800
+        run: |
+          # This run's own check, found by its link, and earlier runs of this
+          # workflow (by name) are not waited for.
+          own_run="/actions/runs/$GITHUB_RUN_ID/"
+          deadline=$((SECONDS + WAIT_SECONDS))
+          clear=0
+          waiting=""
+          # Give the other workflows time to start, then wait for two clear
+          # polls in a row, so a check that appears late is still seen.
+          sleep "$POLL_SECONDS"
+          while :; do
+            head=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+            if [ "$head" != "$HEAD_SHA" ]; then
+              echo "The PR has moved on to $head – the run for that commit decides."
+              exit 0
+            fi
+            # Judge by the JSON, not gh's exit code, which is non-zero while checks are pending.
+            checks=$(gh pr checks "$PR_URL" --json name,bucket,workflow,link 2>/dev/null) || true
+            # No sign of this run's own check means the checks can't be read: never take that as "none".
+            if jq -e --arg run "$own_run" 'type == "array" and any(.[]; .link | contains($run))' >/dev/null 2>&1 <<<"$checks"; then
+              others=$(jq -c --arg run "$own_run" --arg wf "$GITHUB_WORKFLOW" \
+                '[.[] | select(((.link | contains($run)) or .workflow == $wf) | not)]' <<<"$checks")
+              failed=$(jq -r '[.[] | select(.bucket == "fail" or .bucket == "cancel") | "\(.name) (\(.bucket))"] | join(", ")' <<<"$others")
+              if [ -n "$failed" ]; then
+                echo "::error::Not merged – these checks did not pass: $failed"
+                exit 1
+              fi
+              if jq -e 'all(.[]; .bucket == "pass" or .bucket == "skipping")' >/dev/null <<<"$others"; then
+                clear=$((clear + 1))
+                if [ "$clear" -ge 2 ]; then
+                  [ "$(jq length <<<"$others")" -eq 0 ] && echo "No other checks on this PR – merging without a test run."
+                  break
+                fi
+              else
+                clear=0
+                waiting="the other checks had not finished"
+              fi
+            else
+              echo "Could not read this PR's checks – trying again."
+              clear=0
+              waiting="this PR's checks could not be read"
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Not merged – $waiting after $((WAIT_SECONDS / 60)) minutes."
+              exit 1
+            fi
+            sleep "$POLL_SECONDS"
+          done
+          # Refuses if the PR gained a commit since the checks were read.
+          gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
