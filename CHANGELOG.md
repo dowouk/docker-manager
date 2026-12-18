@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Updated dependencies: fastapi 0.168, uvicorn 0.57.
+- Updated dependencies: fastapi 0.168, uvicorn 0.58.
 
 ## [0.8.0] - 2026-12-08
 
