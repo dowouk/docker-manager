@@ -35,7 +35,7 @@ env:
 
 jobs:
   unreleased:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event.repository.private || github.event_name == 'schedule') && vars.DOWO_RUNNER_LIGHT || 'ubuntu-latest' }}
 
     steps:
       # Full history, so the tag and the commits since it are all present.
