@@ -357,7 +357,8 @@ def test_settings_change_applies_to_next_login(tmp_path, monkeypatch, settings):
     try:
         route = respx.get(WELL_KNOWN.format(NEW_TENANT)).mock(
             return_value=httpx.Response(200, json={
-                **METADATA, "authorization_endpoint": "https://login.microsoftonline.com/" + NEW_TENANT + "/authorize"}))
+                **METADATA, "issuer": "https://login.microsoftonline.com/" + NEW_TENANT + "/v2.0",
+                "authorization_endpoint": "https://login.microsoftonline.com/" + NEW_TENANT + "/authorize"}))
         with TestClient(app, base_url="https://testserver", follow_redirects=False) as c:
             assert c.get("/auth/entra").status_code == 404
             sign_in(c, app)
