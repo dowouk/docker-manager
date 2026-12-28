@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Updated dependencies: authlib 1.10.0.
+- Updated dependencies: authlib 1.10.0, fastapi 0.169.1.
 
 ## [0.8.1] - 2026-12-18
 
