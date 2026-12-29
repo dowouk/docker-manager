@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import __version__
-from app.auth import RoleDenied, User, csrf_token, require_role, setup_auth, verify_csrf
+from app.auth import SUMMARY_PATH, RoleDenied, User, csrf_token, require_role, setup_auth, verify_csrf
 from app.entra import build_oauth, check_settings, redirect_uri, setup_entra
 from app.photos import Photos, setup_photos
 from app.checker import CheckResult, ContainerStatus, Status, check_all
@@ -1967,6 +1967,28 @@ def create_app(
             body, status = {"status": "unavailable"}, 503
         body.update(version=__version__, started=app.state.boot_id)
         return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
+
+    @app.get(SUMMARY_PATH, include_in_schema=False)
+    async def summary(request: Request):
+        """How many updates are waiting, for the DOWO staff dashboard. Off (404) until DASHBOARD_TOKEN
+        is set. Reads only what is stored; it never runs a check."""
+        expected = app.state.settings.dashboard_token
+        if not expected:
+            raise HTTPException(status_code=404)
+        scheme, _, supplied = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not secrets.compare_digest(supplied.encode(), expected.encode()):
+            raise HTTPException(status_code=401, detail="Unauthorised", headers={"WWW-Authenticate": "Bearer"})
+        latest = _latest(app)
+        if latest is None:
+            raise HTTPException(status_code=503, detail="No check has finished yet")
+        os_status = osupdates.load_status(app.state.store)
+        # A failed OS check keeps its last lists. No manager means it isn't supported here.
+        known = os_status is not None and os_status.manager is not None
+        return JSONResponse({
+            # The same count as the menu badge: skipped ones left out
+            "container_updates": update_count(skips_mod.visible_result(latest, app.state.skips)[0]),
+            "os_updates": len(os_status.updates) if known else None,
+        }, headers={"Cache-Control": "no-store"})
 
     return app
 

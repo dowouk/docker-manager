@@ -2,7 +2,7 @@ import logging
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 log = logging.getLogger(__name__)
@@ -15,7 +15,7 @@ SIGNIN_COLOUR_DEFAULTS = {"signin_bg": "#0b1220", "signin_colour_1": "#2496ed",
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     server_name: str = "DOWO Docker Manager"
     public_url: str | None = None
@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     health_timeout_seconds: float = 300
     data_dir: str = "/data"
     secret_key_file: str | None = None
+    # Lets the DOWO staff dashboard read the update counts; only ever set in the environment
+    dashboard_token: str | None = Field(default=None, repr=False)
     # Sign-in options: set from the settings page, not the environment
     local_sign_in: bool = True
     hide_local_for_non_admins: bool = False
@@ -75,6 +77,14 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
         return value
+
+    @field_validator("dashboard_token")
+    @classmethod
+    def _valid_dashboard_token(cls, value):
+        value = (value or "").strip()
+        if value and len(value) < 32:
+            raise ValueError("DASHBOARD_TOKEN must be at least 32 characters")
+        return value or None
 
     @field_validator("signin_tagline", mode="before")
     @classmethod

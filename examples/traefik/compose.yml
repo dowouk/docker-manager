@@ -59,6 +59,7 @@ services:
       # COMPOSE_ROOT: "/docker"
       # TZ: "Europe/London"
       # MAILCOW_DIR: "/opt/mailcow-dockerized"   # where Mailcow is installed
+      # DASHBOARD_TOKEN: "${DASHBOARD_TOKEN}"   # lets the DOWO staff dashboard read the update counts; keep the value in .env
     volumes:
       # Lets the dashboard see and update containers. This is root-level
       # access to the server – the Entra sign-in is what protects it.

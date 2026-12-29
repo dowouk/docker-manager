@@ -296,7 +296,7 @@ Problems show as a badge on the container in the dashboard, under the **Layout p
 Please read this before installing.
 
 - **The dashboard can control Docker on the server.** It needs the Docker socket (`/var/run/docker.sock`) to see and update containers, and access to that socket is the same as root access to the server. This is true on every server, not just the ones that run Mailcow.
-- **Sign-in is the protection.** Every page except `/healthz` needs a signed-in account. There is no default password. On a new install the only way in is the one-time setup token, which is kept in the `data` folder and shown in the container log, so whoever can read those is the owner. Roles limit what each person can do, but anyone who can use the Operator or Admin role can update containers, so give those out carefully. If you use Microsoft sign-in, the [Assignment required](#5-only-let-assigned-people-sign-in) step below matters too.
+- **Sign-in is the protection.** Every page except `/healthz` needs a signed-in account. `/api/v1/summary`, which gives two update counts and nothing else, needs `DASHBOARD_TOKEN` instead. There is no default password. On a new install the only way in is the one-time setup token, which is kept in the `data` folder and shown in the container log, so whoever can read those is the owner. Roles limit what each person can do, but anyone who can use the Operator or Admin role can update containers, so give those out carefully. If you use Microsoft sign-in, the [Assignment required](#5-only-let-assigned-people-sign-in) step below matters too.
 - **On a server that runs Mailcow** the dashboard also runs with `pid: host` and `privileged: true`, so it can run Mailcow's `update.sh` directly on the server, exactly as you would by hand as root. Because the Docker socket already gives root-level control, these options remove friction rather than adding a new kind of risk. Don't think of the other servers as much safer – on all of them, sign-in is what protects you.
 - **The dashboard can run OS updates as root.** To run apt or dnf on the server, it starts short-lived helper containers with `privileged` and the server's PID namespace. This is no new power beyond the Docker socket, but it is root on the server, and only Admins can do it.
 - The dashboard is only reachable through your reverse proxy (Caddy or Traefik). The examples have no `ports:` section on purpose – please keep it that way.
@@ -651,10 +651,11 @@ Settings can be environment variables in the compose file, and many can also be 
 | `REGISTRY_AUTH_FILE` | No | – | Logins can be added there instead | Path to a mounted Docker `config.json` with registry logins, for private images. Used for checks, and – when the file is named `config.json` – for pulls too. See [Private images](#private-images) |
 | `DATA_DIR` | No | `/data` | No | Where the database and backups are kept inside the container. Leave as it is; the examples map it to the `data` folder next to the compose file |
 | `SECRET_KEY_FILE` | No | `<DATA_DIR>/secret.key` | No | Where the key that encrypts saved secrets is kept. Created on first start; leave as it is |
+| `DASHBOARD_TOKEN` | No | – | No | Lets the DOWO staff dashboard read how many container and OS updates are waiting, from `/api/v1/summary` (keep in `.env`). At least 32 characters; make one with `openssl rand -hex 32`. Nothing can be read there while it is empty |
 
 The environment channel only exists when the connection string, sender and recipients are all set. Notification channels you add on the Settings page are stored in the database (credentials encrypted) and are not environment variables; see [Notifications](#notifications).
 
-`SECRET_KEY_FILE`, `DATA_DIR`, `COMPOSE_ROOT`, `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD_FILE` are only ever set with environment variables.
+`SECRET_KEY_FILE`, `DATA_DIR`, `COMPOSE_ROOT`, `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD_FILE` and `DASHBOARD_TOKEN` are only ever set with environment variables.
 
 ## Private images
 
