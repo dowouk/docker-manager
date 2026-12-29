@@ -91,3 +91,10 @@ def test_the_token_setting(monkeypatch):
     with pytest.raises(ValidationError, match="at least 32") as error:
         Settings(_env_file=None)
     assert "too-short" not in str(error.value)
+
+
+def test_saving_settings_neither_drops_nor_sets_the_token(settings, tmp_path):
+    app = make_app(settings.model_copy(update={"dashboard_token": TOKEN}), tmp_path)
+    service = app.state.settings_service
+    app.state.store.save_settings({"server_name": "renamed", "dashboard_token": "y" * 40})
+    assert service.effective().dashboard_token == TOKEN
