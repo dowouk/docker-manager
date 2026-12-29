@@ -268,7 +268,9 @@ async def test_many_slow_patterns_do_not_stall_the_loop(tmp_path, settings):
                              rules_for=lambda _: Rules(exclude_tags=slow))
     elapsed = time.monotonic() - started
     task.cancel()
-    assert elapsed < 2
+    # Each of the two may spend MATCH_BUDGET and then overrun by one MATCH_TIMEOUT: 2 seconds on one slow core.
+    # With no budget it would be 100 or more.
+    assert elapsed < 4
     assert ticks > 20
     assert all(c.rule_warnings for c in result.containers)
 
