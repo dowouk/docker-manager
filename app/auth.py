@@ -2,7 +2,8 @@
 
 The guard is a pure ASGI middleware that sits *inside* ServerSessionMiddleware, so
 ``scope["session"]`` is available. Everything except ``/auth/*``, ``/static/*``,
-``/healthz`` (and ``/setup*`` while setup is open) needs a signed-in, enabled user,
+``/healthz`` and ``/api/v1/summary``, which checks its own token (and ``/setup*`` while
+setup is open), needs a signed-in, enabled user,
 loaded from the database on every request. There is no fallback mode.
 """
 import secrets
@@ -18,6 +19,7 @@ from app.sessions import ServerSessionMiddleware, SessionStore
 from app.users import UserRecord, UserStore
 
 _PUBLIC_PREFIXES = ("/auth/", "/static/", "/branding/")
+SUMMARY_PATH = "/api/v1/summary"  # checks DASHBOARD_TOKEN itself
 SIGNED_OUT_URL = "/auth/login"
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -39,7 +41,7 @@ def _clean_path(path: str) -> bool:
 def _is_public_path(path: str, setup_open: bool = False) -> bool:
     if not _clean_path(path):
         return False
-    if path == "/healthz" or path.startswith(_PUBLIC_PREFIXES):
+    if path in ("/healthz", SUMMARY_PATH) or path.startswith(_PUBLIC_PREFIXES):
         return True
     return setup_open and (path == "/setup" or path.startswith("/setup/"))
 

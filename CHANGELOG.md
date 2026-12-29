@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Updated dependencies: authlib 1.10.0, fastapi 0.169.1.
 
+## [Unreleased]
+
+### Added
+
+- The DOWO staff dashboard can show how many container and OS updates are waiting. Set `DASHBOARD_TOKEN` to turn it on; it is off by default.
+
 ## [0.8.1] - 2026-12-18
 
 ### Changed

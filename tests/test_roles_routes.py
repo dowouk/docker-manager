@@ -92,7 +92,7 @@ BELOW = {Role.VIEWER: Role.PENDING, Role.OPERATOR: Role.VIEWER, Role.ADMIN: Role
 
 def _is_public(path: str) -> bool:
     norm = path.rstrip("/") + "/"
-    return norm.startswith(("/auth/", "/static/", "/setup/", "/branding/")) or norm == "/healthz/"
+    return norm.startswith(("/auth/", "/static/", "/setup/", "/branding/")) or norm in ("/healthz/", "/api/v1/summary/")
 
 
 def _app_routes(app) -> set[tuple[str, str]]:

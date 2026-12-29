@@ -89,6 +89,8 @@ BARE_AUTH_ROUTES = EXPECTED_AUTH_ROUTES - {
 def assert_all_routes_guarded(app: FastAPI, expected_auth: set | None = None) -> None:
     """Every route outside /auth/, /static/, /branding/ and /healthz must refuse anonymous requests.
 
+    /api/v1/summary checks its own token, so it answers 404 (switched off) or 401.
+
     /healthz must answer 200/503 and never redirect; /setup* is skipped only while
     ``app.state.setup.is_open()`` is true.
 
@@ -125,6 +127,12 @@ def assert_all_routes_guarded(app: FastAPI, expected_auth: set | None = None) ->
                 for method in ("GET", "HEAD"):
                     r = c.request(method, "/healthz", headers={"Accept": "text/html"})
                     assert r.status_code in (200, 503), f"/healthz returned {r.status_code}"
+            checked += 1
+            continue
+        if norm == "/api/v1/summary/":
+            with TestClient(app, base_url="https://testserver", follow_redirects=False) as c:
+                r = c.get("/api/v1/summary")
+                assert r.status_code in (401, 404), f"/api/v1/summary returned {r.status_code}"
             checked += 1
             continue
         if (norm == "/setup/" or norm.startswith("/setup/")) and setup_open:
